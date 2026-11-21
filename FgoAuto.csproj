@@ -1,10 +1,9 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <DefaultItemExcludes>$(DefaultItemExcludes);obj\**;bin\**;.build-tools\**;tests\**;tools\**</DefaultItemExcludes>
     <ApplicationIcon>Assets\platform.ico</ApplicationIcon>
@@ -13,7 +12,9 @@
   <ItemGroup>
     <Folder Include="Models\" />
     <AvaloniaResource Include="Assets\**" Exclude="Assets\fgo-capture.jar;Assets\scrcpy-server-v5.0.1;Assets\scrcpy-LICENSE.txt" />
+    <Content Include="Assets\fgo-capture.jar" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Assets\platform.ico" />
+    <Content Include="Assets\scrcpy-server-v5.0.1;Assets\scrcpy-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
@@ -28,7 +29,6 @@
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <PackageReference Include="OpenCvSharp4" Version="4.13.0.20260627" />
     <PackageReference Include="OpenCvSharp4.runtime.win" Version="4.13.0.20260627" />
-    <PackageReference Include="Grpc.Net.Client" Version="2.85.0" />
   </ItemGroup>
 
 </Project>

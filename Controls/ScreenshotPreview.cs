@@ -3,7 +3,6 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
-using System.Diagnostics;
 
 namespace FgoAuto.Controls;
 
@@ -13,19 +12,6 @@ public sealed class SelectionRegionEventArgs(int left, int top, int width, int h
     public int Top { get; } = top;
     public int Width { get; } = width;
     public int Height { get; } = height;
-}
-
-public sealed class EmulatorTouchEventArgs(int x, int y, int pressure) : EventArgs
-{
-    public int X { get; } = x;
-    public int Y { get; } = y;
-    public int Pressure { get; } = pressure;
-}
-
-public sealed class PreviewFrameRenderedEventArgs(long sequence, long renderedAtTimestamp) : EventArgs
-{
-    public long Sequence { get; } = sequence;
-    public long RenderedAtTimestamp { get; } = renderedAtTimestamp;
 }
 
 public sealed class ScreenshotPreview : Control
@@ -39,19 +25,11 @@ public sealed class ScreenshotPreview : Control
     public static readonly StyledProperty<long> FrameNumberProperty =
         AvaloniaProperty.Register<ScreenshotPreview, long>(nameof(FrameNumber));
 
-    public static readonly StyledProperty<bool> IsInteractiveProperty =
-        AvaloniaProperty.Register<ScreenshotPreview, bool>(nameof(IsInteractive));
-
     private PixelPoint? _dragStart;
     private PixelRegion? _selection;
     private long _lastRenderedFrame = -1;
-    private bool _touchActive;
-    private PixelPoint _lastTouchPoint;
-    private long _lastTouchTimestamp;
-    private IPointer? _touchPointer;
 
     public long FrameNumber { get => GetValue(FrameNumberProperty); set => SetValue(FrameNumberProperty, value); }
-    public bool IsInteractive { get => GetValue(IsInteractiveProperty); set => SetValue(IsInteractiveProperty, value); }
     public long RenderedFrameCount { get; private set; }
 
     public Bitmap? Source
@@ -68,26 +46,10 @@ public sealed class ScreenshotPreview : Control
 
     public event EventHandler<SelectionRegionEventArgs>? SelectionUpdated;
     public event EventHandler<SelectionRegionEventArgs>? SelectionCompleted;
-    public event EventHandler<EmulatorTouchEventArgs>? TouchUpdated;
-    /// <summary>Raised when a distinct live frame is submitted to DrawImage, before compositor presentation.</summary>
-    public event EventHandler<PreviewFrameRenderedEventArgs>? FrameRendered;
-
-    public void CancelTouch() => EndTouch(_lastTouchPoint);
 
     static ScreenshotPreview()
     {
-        AffectsRender<ScreenshotPreview>(SourceProperty, IsSelectingProperty, FrameNumberProperty, IsInteractiveProperty);
-    }
-
-    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
-    {
-        base.OnPropertyChanged(change);
-        if (change.Property == FrameNumberProperty && FrameNumber <= 0)
-            _lastRenderedFrame = -1;
-        if ((change.Property == IsInteractiveProperty && !IsInteractive)
-            || (change.Property == IsSelectingProperty && IsSelecting)
-            || (change.Property == SourceProperty && Source is null))
-            EndTouch(_lastTouchPoint);
+        AffectsRender<ScreenshotPreview>(SourceProperty, IsSelectingProperty, FrameNumberProperty);
     }
 
     public override void Render(DrawingContext context)
@@ -107,7 +69,6 @@ public sealed class ScreenshotPreview : Control
         {
             _lastRenderedFrame = FrameNumber;
             RenderedFrameCount++;
-            FrameRendered?.Invoke(this, new PreviewFrameRenderedEventArgs(FrameNumber, Stopwatch.GetTimestamp()));
         }
 
         if (_selection is not { } selection)
@@ -136,18 +97,7 @@ public sealed class ScreenshotPreview : Control
             return;
 
         if (!IsSelecting)
-        {
-            if (!IsInteractive)
-                return;
-            _touchActive = true;
-            _lastTouchPoint = point;
-            _lastTouchTimestamp = Stopwatch.GetTimestamp();
-            _touchPointer = e.Pointer;
-            e.Pointer.Capture(this);
-            TouchUpdated?.Invoke(this, new EmulatorTouchEventArgs(point.X, point.Y, 1));
-            e.Handled = true;
             return;
-        }
 
         _dragStart = point;
         _selection = new PixelRegion(point.X, point.Y, 1, 1);
@@ -160,23 +110,6 @@ public sealed class ScreenshotPreview : Control
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
-        if (_touchActive)
-        {
-            if (Source is { } touchBitmap && IsInteractive
-                && TryMapToSource(touchBitmap, e.GetPosition(this), clamp: true, out var touchPoint))
-            {
-                var elapsed = Stopwatch.GetElapsedTime(_lastTouchTimestamp);
-                var moved = Math.Abs(touchPoint.X - _lastTouchPoint.X) + Math.Abs(touchPoint.Y - _lastTouchPoint.Y) >= 2;
-                if (moved && elapsed >= TimeSpan.FromMilliseconds(16))
-                {
-                    _lastTouchPoint = touchPoint;
-                    _lastTouchTimestamp = Stopwatch.GetTimestamp();
-                    TouchUpdated?.Invoke(this, new EmulatorTouchEventArgs(touchPoint.X, touchPoint.Y, 1));
-                }
-            }
-            e.Handled = true;
-            return;
-        }
         if (_dragStart is not { } start || Source is not { } bitmap ||
             !TryMapToSource(bitmap, e.GetPosition(this), clamp: true, out var point))
             return;
@@ -190,53 +123,19 @@ public sealed class ScreenshotPreview : Control
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
-        if (_touchActive)
-        {
-            var releasePoint = _lastTouchPoint;
-            if (Source is { } touchBitmap && TryMapToSource(touchBitmap, e.GetPosition(this), clamp: true, out var touchPoint))
-                releasePoint = touchPoint;
-            EndTouch(releasePoint);
-            e.Handled = true;
-            return;
-        }
         if (_dragStart is not { } start || Source is not { } bitmap)
             return;
 
         var hasEnd = TryMapToSource(bitmap, e.GetPosition(this), clamp: true, out var end);
-        var region = hasEnd ? PixelRegion.FromPoints(start, end) : _selection;
-        _dragStart = null;
-        _selection = null;
         e.Pointer.Capture(null);
+        _dragStart = null;
+        var region = hasEnd ? PixelRegion.FromPoints(start, end) : _selection;
+        _selection = null;
         InvalidateVisual();
 
         if (region is { } completed)
             SelectionCompleted?.Invoke(this, new SelectionRegionEventArgs(completed.Left, completed.Top, completed.Width, completed.Height));
         e.Handled = true;
-    }
-
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
-    {
-        base.OnPointerCaptureLost(e);
-        EndTouch(_lastTouchPoint);
-        _dragStart = null;
-        _selection = null;
-        InvalidateVisual();
-    }
-
-    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
-    {
-        EndTouch(_lastTouchPoint);
-        base.OnDetachedFromVisualTree(e);
-    }
-
-    private void EndTouch(PixelPoint point)
-    {
-        if (!_touchActive) return;
-        _touchActive = false;
-        var pointer = _touchPointer;
-        _touchPointer = null;
-        TouchUpdated?.Invoke(this, new EmulatorTouchEventArgs(point.X, point.Y, 0));
-        pointer?.Capture(null);
     }
 
     private void RaiseSelectionUpdated(PixelRegion region) =>

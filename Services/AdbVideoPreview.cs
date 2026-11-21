@@ -7,13 +7,13 @@ using System.Runtime.InteropServices;
 using FgoAuto.Models;
 using OpenCvSharp;
 
-namespace FgoAuto.PerformanceProbe;
+namespace FgoAuto.Services;
 
 /// <summary>A video-only scrcpy session. No control socket, audio, APK installation or input events.</summary>
-public sealed class H264ReadOnlySession : IDisposable, IAsyncDisposable
+public sealed class AdbVideoPreview : IDisposable, IAsyncDisposable
 {
     private const string ServerVersion = "5.0.1";
-    private readonly string RemotePath = "/data/local/tmp/fgoauto-perf-" + Guid.NewGuid().ToString("N") + ".jar";
+    private const string RemotePath = "/data/local/tmp/fgoauto-video-v5.0.1.jar";
     private readonly string _adbPath;
     private readonly string _serial;
     private readonly CancellationTokenSource _stop;
@@ -29,11 +29,8 @@ public sealed class H264ReadOnlySession : IDisposable, IAsyncDisposable
     private long _sequence;
     private int _forwardPort;
     private int _disposed;
-    private long _encodedBytes;
-    private string _serverLog = string.Empty;
-    private readonly object _logSync = new();
 
-    private H264ReadOnlySession(string adbPath, string serial, CancellationToken token)
+    private AdbVideoPreview(string adbPath, string serial, CancellationToken token)
     {
         _adbPath = adbPath;
         _serial = serial;
@@ -41,8 +38,6 @@ public sealed class H264ReadOnlySession : IDisposable, IAsyncDisposable
     }
 
     public long DecodedFrames => Interlocked.Read(ref _sequence);
-    public long EncodedBytes => Interlocked.Read(ref _encodedBytes);
-    public string ServerLog => Volatile.Read(ref _serverLog);
     public Exception? Failure => Volatile.Read(ref _failure);
     public event Action? FrameAvailable;
     public VideoPreviewFrame? TakeLatestFrame() => Interlocked.Exchange(ref _pending, null);
@@ -73,27 +68,27 @@ public sealed class H264ReadOnlySession : IDisposable, IAsyncDisposable
     [DllImport("msvcrt.dll", EntryPoint = "_putenv", CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
     private static extern int PutLegacyEnvironment(string assignment);
 
-    public static async Task<H264ReadOnlySession> StartAsync(string adbPath, string serial, CancellationToken token = default)
+    public static async Task<AdbVideoPreview> StartAsync(string adbPath, string serial, CancellationToken token = default)
     {
-        var session = new H264ReadOnlySession(adbPath, serial, token);
+        var session = new AdbVideoPreview(adbPath, serial, token);
         try
         {
             ConfigureDecoder();
             var helper = Path.Combine(AppContext.BaseDirectory, "Assets", "scrcpy-server-v5.0.1");
             if (!File.Exists(helper)) throw new FileNotFoundException("缺少视频预览组件。", helper);
-            await session.RunAdbAsync(["push", helper, session.RemotePath], token);
+            await session.RunAdbAsync(["push", helper, RemotePath], token);
             var scid = Random.Shared.Next(1, int.MaxValue).ToString("x8");
             var port = await session.RunAdbAsync(["forward", "tcp:0", "localabstract:scrcpy_" + scid], token);
             session._forwardPort = int.Parse(port.Trim(), System.Globalization.CultureInfo.InvariantCulture);
             session._decoderListener.Start();
             var decoderPort = ((IPEndPoint)session._decoderListener.LocalEndpoint).Port;
-            var options = $"CLASSPATH={session.RemotePath} app_process / com.genymobile.scrcpy.Server {ServerVersion} "
+            var options = $"CLASSPATH={RemotePath} app_process / com.genymobile.scrcpy.Server {ServerVersion} "
                 + $"scid={scid} tunnel_forward=true audio=false control=false cleanup=false "
-                + "raw_stream=true send_dummy_byte=true max_size=1280 max_fps=60 video_bit_rate=12000000 "
+                + "raw_stream=true send_dummy_byte=true max_size=864 max_fps=30 video_bit_rate=4000000 "
                 + "video_codec_options=i-frame-interval=1";
             session._server = session.StartAdb(["shell", "-T", options]);
-            _ = session.ReadServerLogAsync(session._server.StandardOutput);
-            _ = session.ReadServerLogAsync(session._server.StandardError);
+            _ = session._server.StandardOutput.ReadToEndAsync();
+            _ = session._server.StandardError.ReadToEndAsync();
             session._bridgeTask = session.BridgeAsync(session._stop.Token);
             session._decodeTask = Task.Factory.StartNew(() => session.Decode(decoderPort),
                 CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
@@ -137,17 +132,7 @@ public sealed class H264ReadOnlySession : IDisposable, IAsyncDisposable
                     throw new IOException("设备端视频连接未能建立。请重试预览。");
                 await Task.Delay(50, token);
             }
-            var encoded = ArrayPool<byte>.Shared.Rent(64 * 1024);
-            try
-            {
-                int count;
-                while ((count = await _remote.GetStream().ReadAsync(encoded, token)) > 0)
-                {
-                    Interlocked.Add(ref _encodedBytes, count);
-                    await _decoder.GetStream().WriteAsync(encoded.AsMemory(0, count), token);
-                }
-            }
-            finally { ArrayPool<byte>.Shared.Return(encoded); }
+            await _remote.GetStream().CopyToAsync(_decoder.GetStream(), token);
             if (!token.IsCancellationRequested) throw new IOException("设备端视频连接已断开。");
         }
         catch (Exception error)
@@ -162,7 +147,7 @@ public sealed class H264ReadOnlySession : IDisposable, IAsyncDisposable
         try
         {
             using var capture = new VideoCapture($"tcp://127.0.0.1:{port}", VideoCaptureAPIs.FFMPEG,
-                [53, 8000, 54, 2000]); // OpenCV open/read timeouts, in milliseconds.
+                [53, 8000, 54, 30000]); // OpenCV open/read timeouts, in milliseconds.
             if (!capture.IsOpened()) throw new IOException("无法解码设备的视频流。请重试预览。");
             using var bgr = new Mat();
             using var bgra = new Mat();
@@ -198,21 +183,6 @@ public sealed class H264ReadOnlySession : IDisposable, IAsyncDisposable
         _ready.TrySetException(error);
         _stop.Cancel();
         _decoder?.Dispose();
-    }
-
-    private async Task ReadServerLogAsync(StreamReader reader)
-    {
-        try
-        {
-            while (await reader.ReadLineAsync() is { } line)
-                if (line.Contains("encoder", StringComparison.OrdinalIgnoreCase) || line.Contains("ERROR", StringComparison.Ordinal))
-                    lock (_logSync)
-                    {
-                        var log = _serverLog + line + Environment.NewLine;
-                        Volatile.Write(ref _serverLog, log[^Math.Min(2000, log.Length)..]);
-                    }
-        }
-        catch (Exception error) when (error is IOException or ObjectDisposedException) { }
     }
 
     private Process StartAdb(IEnumerable<string> arguments)
@@ -276,8 +246,5 @@ public sealed class H264ReadOnlySession : IDisposable, IAsyncDisposable
         var tasks = new[] { _bridgeTask, _decodeTask }.OfType<Task>().ToArray();
         try { await Task.WhenAll(tasks).WaitAsync(TimeSpan.FromSeconds(3)); }
         catch (Exception error) when (error is TimeoutException or OperationCanceledException) { }
-        // This per-session, randomly named helper is the only guest file removed.
-        try { await RunAdbAsync(["shell", "rm", "-f", RemotePath], CancellationToken.None); }
-        catch (Exception error) when (error is IOException or Win32Exception or OperationCanceledException) { }
     }
 }
