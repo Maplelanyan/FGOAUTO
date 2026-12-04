@@ -12,7 +12,8 @@ public static class RuleSetStorage
 
     public static RuleSetLibrary Snapshot(IEnumerable<RuleSet> sets, string selectedId) => new(1, selectedId,
         sets.Select(set => new RuleSetConfiguration(set.Id, set.Name,
-            set.Rules.Select(rule => new ClickRuleConfiguration(rule.Target.Id, rule.Threshold, rule.MaxTriggerCount, rule.IsCommandCard, rule.PreferTopmostMatch, rule.IsNoblePhantasm)).ToArray())).ToArray());
+            set.Rules.Select(rule => new ClickRuleConfiguration(rule.Target.Id, rule.Threshold, rule.MaxTriggerCount,
+                rule.IsCommandCard, rule.PreferTopmostMatch, rule.IsNoblePhantasm, rule.DelayTrigger)).ToArray())).ToArray());
 
     public static RuleSetLibrary FromLegacy(IEnumerable<string> lines) => new(1, "default",
         [new RuleSetConfiguration("default", "默认套装", ClickRuleStorage.Parse(lines))]);

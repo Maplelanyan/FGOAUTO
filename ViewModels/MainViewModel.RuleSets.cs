@@ -112,7 +112,8 @@ public partial class MainViewModel
             foreach (var rule in configuration.Rules)
             {
                 if (targets.TryGetValue(rule.TargetId, out var target))
-                    rules.Add(new ImageClickRule(target, rule.Threshold, rule.MaxTriggerCount, rule.IsCommandCard, rule.PreferTopmostMatch, rule.IsNoblePhantasm));
+                    rules.Add(new ImageClickRule(target, rule.Threshold, rule.MaxTriggerCount,
+                        rule.IsCommandCard, rule.PreferTopmostMatch, rule.IsNoblePhantasm, rule.DelayTrigger));
                 else
                     missing.Add(rule.TargetId);
             }

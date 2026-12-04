@@ -12,6 +12,11 @@ namespace FgoAuto.ViewModels;
 public partial class MainViewModel : ViewModelBase, IDisposable
 {
     private const double DefaultMatchThreshold = ImageClickRule.DefaultThreshold;
+    private const int DelayedRuleModeIndex = 4;
+    private const int MaxButtonClickAttempts = 3;
+    private const int MaxCaptureReconnects = 2;
+    private static readonly TimeSpan RuleTriggerDelay = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan ButtonResponseWait = TimeSpan.FromSeconds(2);
     private readonly AdbService _adb = new();
     private readonly ImageMatchService _imageMatcher = new();
     private readonly string _localDirectory;
@@ -79,7 +84,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     public ObservableCollection<AdbDevice> Devices { get; } = [];
     public ObservableCollection<ImageMatchTarget> ImageTargets { get; } = [];
     public ObservableCollection<string> Logs { get; } = [];
-    public IReadOnlyList<string> RuleModeNames { get; } = ["普通单点（唯一匹配）", "列表目标（选最上方）", "普通指令卡（随机补齐）", "宝具卡（优先选择）"];
+    public IReadOnlyList<string> RuleModeNames { get; } =
+        ["普通单点（唯一匹配）", "列表目标（选最上方）", "普通指令卡（随机补齐）", "宝具卡（优先选择）", "2 秒后触发"];
     public string RulesPath => _rulesPath;
 
     public MainViewModel() : this(Path.Combine(
@@ -378,7 +384,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         {
             if (asNoblePhantasm)
             {
-                var converted = existing.WithSettings(existing.Threshold, existing.MaxTriggerCount, false, false, true);
+                var converted = existing.WithSettings(existing.Threshold, existing.MaxTriggerCount, false, false, true, delayTrigger: false);
                 ClickRules[ClickRules.IndexOf(existing)] = converted;
                 SelectedClickRule = converted;
                 StatusText = $"“{target.Name}”已设为宝具卡，选卡时优先点击。";
@@ -433,13 +439,17 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             StatusText = "触发次数上限需为正整数，例如 10；留空表示无限次。";
             return;
         }
-        if (SelectedRuleModeIndex is < 0 or > 3)
+        if (SelectedRuleModeIndex < 0 || SelectedRuleModeIndex >= RuleModeNames.Count)
         {
             StatusText = "请选择有效的规则执行方式。";
             return;
         }
 
-        var replacement = rule.WithSettings(threshold, triggerLimit, SelectedRuleModeIndex == 2, SelectedRuleModeIndex == 1, SelectedRuleModeIndex == 3);
+        var replacement = rule.WithSettings(threshold, triggerLimit,
+            isCommandCard: SelectedRuleModeIndex == 2,
+            preferTopmostMatch: SelectedRuleModeIndex == 1,
+            isNoblePhantasm: SelectedRuleModeIndex == 3,
+            delayTrigger: SelectedRuleModeIndex == DelayedRuleModeIndex);
         var index = ClickRules.IndexOf(rule);
         ClickRules[index] = replacement;
         SelectedClickRule = replacement;
@@ -452,6 +462,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             StatusText += " 普通指令卡模式：优先选宝具后，随机补齐三张。";
         else if (replacement.PreferTopmostMatch)
             StatusText += " 多处匹配时只点击最上方一处。";
+        else if (replacement.DelayTrigger)
+            StatusText += " 目标持续唯一匹配满 2 秒后复核并点击。";
     }
 
     [RelayCommand]
@@ -557,6 +569,9 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         var ambiguityReported = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var rules = runSet.Rules.ToArray();
         var commandCards = new CommandCardSession();
+        var delayStartedAt = new Dictionary<ImageClickRule, long>();
+        var pendingClicks = new Dictionary<ImageClickRule, PendingButtonClick>();
+        ImageClickRule? reachedButtonLimit = null;
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -566,11 +581,9 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
             var captureTimer = Stopwatch.StartNew();
             RunStageText = "读取画面";
-            var frame = await _adb.CaptureFrameAsync(AdbPath, device.Serial, cancellationToken);
+            var frame = await CaptureAutomationFrameAsync(device.Serial, cancellationToken);
             var bytes = frame.Image;
             captureTimer.Stop();
-            if (frame.DeviceFrameId is null)
-                throw new InvalidOperationException($"快速画面校验不可用，自动执行已停止。请刷新设备重试。{_adb.FastCaptureFailure}");
             if (LivePreviewImage is null) UpdatePreview(bytes);
             else _latestScreenshot = bytes;
             var queries = rules
@@ -592,11 +605,14 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 continue;
             }
             var evaluationById = evaluations.ToDictionary(result => result.Id, StringComparer.OrdinalIgnoreCase);
+            var observedAt = Stopwatch.GetTimestamp();
+            var visibleButtons = new List<(ImageClickRule Rule, ImageMatchHit Hit, bool CanRetry)>();
+            ImageClickRule? waitingRule = null;
+            ImageClickRule? waitingForResponse = null;
             // Keep ordinary-button visibility up to date even when this frame is handled by the card batch.
             foreach (var rule in rules.Where(rule => !rule.IsCardRule))
             {
-                if (!evaluationById.TryGetValue(rule.Target.Id, out var evaluation) || evaluation.IsAmbiguous || evaluation.Hit is null)
-                    rule.WasVisible = false;
+                evaluationById.TryGetValue(rule.Target.Id, out var evaluation);
                 if (evaluation is { IsAmbiguous: true })
                 {
                     if (ambiguityReported.Add(rule.Target.Id))
@@ -604,6 +620,54 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 }
                 else
                     ambiguityReported.Remove(rule.Target.Id);
+
+                if (evaluation is not { IsAmbiguous: false, Hit: { } hit })
+                {
+                    rule.WasVisible = false;
+                    delayStartedAt.Remove(rule);
+                    pendingClicks.Remove(rule);
+                    continue;
+                }
+
+                var canRetry = false;
+                if (pendingClicks.TryGetValue(rule, out var pending))
+                {
+                    if (!pending.IsSameTarget(hit, frameWidth, frameHeight))
+                    {
+                        pendingClicks.Remove(rule);
+                    }
+                    else if (Stopwatch.GetElapsedTime(pending.LastAttemptAt, observedAt) < ButtonResponseWait)
+                    {
+                        waitingForResponse ??= rule;
+                    }
+                    else if (pending.Attempts < MaxButtonClickAttempts)
+                    {
+                        canRetry = true;
+                    }
+                    else
+                    {
+                        pendingClicks.Remove(rule);
+                        AddLog($"“{rule.Target.Name}”重试结束，目标仍在原处，等待目标再次出现。");
+                    }
+                }
+
+                if (rule.DelayTrigger && !canRetry)
+                {
+                    if (rule.WasVisible)
+                        continue;
+                    delayStartedAt.TryAdd(rule, observedAt);
+                    if (Stopwatch.GetElapsedTime(delayStartedAt[rule], observedAt) < RuleTriggerDelay)
+                    {
+                        waitingRule ??= rule;
+                        continue;
+                    }
+                }
+                visibleButtons.Add((rule, hit, canRetry));
+            }
+            if (reachedButtonLimit is not null && !pendingClicks.ContainsKey(reachedButtonLimit))
+            {
+                StopAtTriggerLimit(reachedButtonLimit);
+                return;
             }
             var cardMatches = new List<(ImageClickRule Rule, ImageMatchHit Hit)>();
             foreach (var rule in rules.Where(rule => rule.IsCardRule))
@@ -613,14 +677,11 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             }
             var cardPlan = commandCards.Plan(cardMatches, frameWidth, frameHeight, DateTime.UtcNow,
                 waitForNoblePhantasms: rules.Any(rule => rule.IsNoblePhantasm));
-            var visibleButtons = rules.Where(rule => !rule.IsCardRule)
-                .Where(rule => evaluationById.TryGetValue(rule.Target.Id, out var result) && result.Hit is not null)
-                .Select(rule => (Rule: rule, Hit: evaluationById[rule.Target.Id].Hit!)).ToArray();
             // Skill icons and the Attack button fan can resemble card labels. Reliable button matches
             // must remain actionable when a card hand has not been established.
-            var useOrdinaryButtons = visibleButtons.Any(button => button.Hit.Score >= 0.95)
-                || (commandCards.VisibleNormalCardCount < 5 && visibleButtons.Length > 0);
-            if (useOrdinaryButtons) cardPlan = [];
+            var useOrdinaryButtons = visibleButtons.Any(button => button.CanRetry || button.Hit.Score >= 0.95)
+                || (commandCards.VisibleNormalCardCount < 5 && visibleButtons.Count > 0);
+            if (useOrdinaryButtons || reachedButtonLimit is not null) cardPlan = [];
             if (cardPlan.Count > 0)
             {
                 RunStageText = "选择指令卡";
@@ -668,7 +729,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 continue;
             }
             string? incompleteCardStatus = null;
-            if (commandCards.VisibleCardCount > 0 && !useOrdinaryButtons)
+            if (reachedButtonLimit is null && commandCards.VisibleCardCount > 0 && !useOrdinaryButtons)
             {
                 StatusText = commandCards.IsComplete
                     ? "本轮三张卡已选完，等待选卡界面结束，不重复点击。"
@@ -683,58 +744,72 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 incompleteCardStatus = StatusText;
             }
 
-            var newlyVisible = new List<(ImageClickRule Rule, ImageMatchHit Hit)>();
             var now = DateTime.UtcNow;
-
-            foreach (var rule in rules)
-            {
-                if (rule.IsCardRule)
-                    continue;
-                if (!evaluationById.TryGetValue(rule.Target.Id, out var evaluation))
-                {
-                    rule.WasVisible = false;
-                    continue;
-                }
-                if (evaluation.IsAmbiguous)
-                {
-                    rule.WasVisible = false;
-                    continue;
-                }
-                if (evaluation.Hit is null)
-                {
-                    rule.WasVisible = false;
-                    continue;
-                }
-
-                if (!rule.WasVisible && (now - rule.LastTriggeredUtc).TotalMilliseconds >= 900)
-                    newlyVisible.Add((rule, evaluation.Hit));
-            }
+            var newlyVisible = visibleButtons
+                .Where(button => reachedButtonLimit is null || button.Rule == reachedButtonLimit)
+                .Where(button => button.CanRetry
+                    || (!button.Rule.WasVisible && (now - button.Rule.LastTriggeredUtc).TotalMilliseconds >= 900))
+                .ToArray();
 
             var clickTimer = Stopwatch.StartNew();
-            if (newlyVisible.Count > 0)
+            if (newlyVisible.Length > 0)
             {
                 var match = newlyVisible.OrderByDescending(candidate => candidate.Hit.Score).First();
+                var pending = match.CanRetry ? pendingClicks[match.Rule] : null;
+                if (pending is not null && !await Task.Run(() => FrameGuard.IsSameScene(pending.ReferenceImage, bytes), cancellationToken))
+                {
+                    pendingClicks.Remove(match.Rule);
+                    AddLog($"当前场景已切换，取消重试“{match.Rule.Target.Name}”。");
+                    continue;
+                }
+
+                delayStartedAt.Remove(match.Rule);
                 RunStageText = $"点击“{match.Rule.Target.Name}”";
-                var guardedClick = await _adb.TryTapFrameAsync(AdbPath, device.Serial, frame, match.Hit, cancellationToken);
+                GuardedClickResult? guardedClick = null;
+                try
+                {
+                    guardedClick = await _adb.TryTapFrameAsync(AdbPath, device.Serial, frame, match.Hit, cancellationToken);
+                }
+                catch (Exception exception) when (IsCaptureConnectionFailure(exception))
+                {
+                    StatusText = $"“{match.Rule.Target.Name}”的点击未收到确认，将用新截图复核。{exception.Message}";
+                    AddLog(StatusText);
+                }
                 clickTimer.Stop();
-                if (!guardedClick.Clicked)
+                if (guardedClick is { Clicked: false })
                 {
                     StatusText = $"画面已变化或识别已过期，已取消“{match.Rule.Target.Name}”点击并重新识别（{guardedClick.Reason}）。";
                     ReportRunObservation(StatusText);
-                    continue;
+                    if (pending is null)
+                        continue;
                 }
-                var reachedLimit = match.Rule.RegisterSuccessfulTrigger();
+
+                var isRetry = pending is not null;
+                pending ??= new PendingButtonClick(match.Hit, bytes, frameWidth, frameHeight, 0, 0, false);
+                pending = pending with { Attempts = pending.Attempts + 1, LastAttemptAt = Stopwatch.GetTimestamp() };
+                pendingClicks[match.Rule] = pending;
+                match.Rule.WasVisible = true;
+                if (guardedClick is not { Clicked: true })
+                    continue;
+
+                if (!pending.Counted)
+                {
+                    if (match.Rule.RegisterSuccessfulTrigger())
+                        reachedButtonLimit = match.Rule;
+                    pendingClicks[match.Rule] = pending with { Counted = true };
+                }
+                else
+                {
+                    match.Rule.LastTriggeredUtc = DateTime.UtcNow;
+                }
                 cycleTimer.Stop();
                 var action = match.Rule.PreferTopmostMatch ? "已点击最上方匹配项" : "已点击中心";
-                StatusText = newlyVisible.Count > 1
-                    ? $"同时命中多条规则，已点击匹配度最高的“{match.Rule.Target.Name}”（{match.Hit.Score:P1}）；本轮 {cycleTimer.Elapsed.TotalSeconds:F1} 秒。"
-                    : $"命中“{match.Rule.Target.Name}”（{match.Hit.Score:P1}），{action}；本轮 {cycleTimer.Elapsed.TotalSeconds:F1} 秒。";
+                StatusText = isRetry
+                    ? $"“{match.Rule.Target.Name}”仍在原处，已执行第 {pending.Attempts - 1} 次重试。"
+                    : newlyVisible.Length > 1
+                        ? $"同时命中多条规则，已点击匹配度最高的“{match.Rule.Target.Name}”（{match.Hit.Score:P1}）；本轮 {cycleTimer.Elapsed.TotalSeconds:F1} 秒。"
+                        : $"命中“{match.Rule.Target.Name}”（{match.Hit.Score:P1}），{action}；本轮 {cycleTimer.Elapsed.TotalSeconds:F1} 秒。";
                 AddLog($"{StatusText} {match.Rule.TriggerCountDisplay}；{_adb.CaptureMode} {captureTimer.Elapsed.TotalSeconds:F2}s，匹配 {matchTimer.Elapsed.TotalSeconds:F2}s，点击 {clickTimer.Elapsed.TotalSeconds:F2}s；坐标 ({match.Hit.CenterX}, {match.Hit.CenterY})。");
-                if (reachedLimit)
-                {
-                    StopAtTriggerLimit(match.Rule);
-                    return;
-                }
             }
             else
             {
@@ -744,7 +819,18 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                     ? $"“{string.Join("、", ambiguousNames)}”命中多处，当前要求唯一而未点击；列表目标可启用“多处命中选最上方”。"
                     : $"持续监控中：本轮 {cycleTimer.Elapsed.TotalSeconds:F2}s（{_adb.CaptureMode} {captureTimer.Elapsed.TotalSeconds:F2}s，匹配 {matchTimer.Elapsed.TotalSeconds:F2}s）。";
                 var visible = rules.Where(rule => !rule.IsCardRule && evaluationById.TryGetValue(rule.Target.Id, out var e) && e.Hit is not null).Select(rule => rule.Target.Name).Take(3).ToArray();
-                if (visible.Length == 0 && incompleteCardStatus is not null)
+                var waitingClick = reachedButtonLimit ?? waitingForResponse;
+                if (waitingClick is not null)
+                {
+                    StatusText = $"正在复核“{waitingClick.Target.Name}”的点击结果。";
+                    ReportRunObservation(StatusText);
+                }
+                else if (waitingRule is not null)
+                {
+                    StatusText = $"“{waitingRule.Target.Name}”已命中，等满 2 秒后复核并点击。";
+                    ReportRunObservation(StatusText);
+                }
+                else if (visible.Length == 0 && incompleteCardStatus is not null)
                 {
                     StatusText = incompleteCardStatus;
                     ReportRunObservation(StatusText);
@@ -766,6 +852,44 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 }
             }
         }
+    }
+
+    private async Task<AdbCapturedFrame> CaptureAutomationFrameAsync(string serial, CancellationToken cancellationToken)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                var frame = await _adb.CaptureFrameAsync(AdbPath, serial, cancellationToken);
+                if (frame.DeviceFrameId is not null)
+                    return frame;
+                throw new IOException($"快速截图组件不可用。{_adb.FastCaptureFailure}");
+            }
+            catch (Exception exception) when (IsCaptureConnectionFailure(exception))
+            {
+                if (attempt >= MaxCaptureReconnects)
+                    throw new IOException($"ADB 截图连接未能恢复，自动执行已停止。{exception.Message}", exception);
+
+                RunStageText = "重新连接 ADB";
+                StatusText = $"ADB 截图中断，正在进行第 {attempt + 1} 次重连。{exception.Message}";
+                AddLog(StatusText);
+                await _adb.ResetCaptureConnectionAsync();
+                await Task.Delay(TimeSpan.FromMilliseconds(500 * (attempt + 1)), cancellationToken);
+            }
+        }
+    }
+
+    private static bool IsCaptureConnectionFailure(Exception exception) =>
+        exception is IOException or InvalidOperationException or TimeoutException;
+
+    private sealed record PendingButtonClick(ImageMatchHit Hit, byte[] ReferenceImage, int FrameWidth, int FrameHeight,
+        int Attempts, long LastAttemptAt, bool Counted)
+    {
+        public bool IsSameTarget(ImageMatchHit hit, int frameWidth, int frameHeight) =>
+            frameWidth == FrameWidth && frameHeight == FrameHeight
+            && Math.Abs(hit.CenterX - Hit.CenterX) <= Math.Max(4, Hit.Width / 4)
+            && Math.Abs(hit.CenterY - Hit.CenterY) <= Math.Max(4, Hit.Height / 4);
     }
 
     private void StopAtTriggerLimit(ImageClickRule rule)
@@ -894,6 +1018,13 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         SelectedRuleThreshold = newValue?.Threshold.ToString("0.00", CultureInfo.InvariantCulture)
             ?? DefaultMatchThreshold.ToString("0.00", CultureInfo.InvariantCulture);
         SelectedRuleTriggerLimit = newValue?.MaxTriggerCount?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
-        SelectedRuleModeIndex = newValue is null ? 0 : newValue.IsNoblePhantasm ? 3 : newValue.IsCommandCard ? 2 : newValue.PreferTopmostMatch ? 1 : 0;
+        SelectedRuleModeIndex = newValue switch
+        {
+            { DelayTrigger: true } => DelayedRuleModeIndex,
+            { IsNoblePhantasm: true } => 3,
+            { IsCommandCard: true } => 2,
+            { PreferTopmostMatch: true } => 1,
+            _ => 0
+        };
     }
 }

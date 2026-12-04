@@ -14,15 +14,18 @@ public sealed class ImageClickRule : ObservableObject
     public bool IsNoblePhantasm { get; }
     public bool IsCardRule => IsCommandCard || IsNoblePhantasm;
     public bool PreferTopmostMatch { get; }
+    public bool DelayTrigger { get; }
     public long TriggerCount => _triggerCount;
     public bool HasReachedTriggerLimit => MaxTriggerCount is { } limit && TriggerCount >= limit;
-    public string Display => IsNoblePhantasm
-        ? $"{Target.Name}  ·  宝具优先（{Threshold:P0}）"
-        : IsCommandCard
-            ? $"{Target.Name}  ·  普通指令卡补齐三张（{Threshold:P0}）"
-            : PreferTopmostMatch
-            ? $"{Target.Name}  ·  多处命中选最上方（{Threshold:P0}）"
-            : $"{Target.Name}  ·  命中后点击中心（{Threshold:P0}）";
+    public string Display => $"{Target.Name}  ·  {ExecutionDescription}（{Threshold:P0}）";
+    private string ExecutionDescription => this switch
+    {
+        { IsNoblePhantasm: true } => "宝具优先",
+        { IsCommandCard: true } => "普通指令卡补齐三张",
+        { PreferTopmostMatch: true } => "多处命中选最上方",
+        { DelayTrigger: true } => "2 秒后触发",
+        _ => "命中后点击中心"
+    };
     public string TriggerCountDisplay => MaxTriggerCount is { } limit
         ? $"已触发 {TriggerCount} / {limit} 次 · 达限停止全部"
         : $"已触发 {TriggerCount} 次 · 无限次";
@@ -31,16 +34,18 @@ public sealed class ImageClickRule : ObservableObject
     public bool WasVisible { get; set; }
     public DateTime LastTriggeredUtc { get; set; }
 
-    public ImageClickRule(ImageMatchTarget target, double threshold, int? maxTriggerCount = null, bool? isCommandCard = null, bool? preferTopmostMatch = null, bool? isNoblePhantasm = null)
+    public ImageClickRule(ImageMatchTarget target, double threshold, int? maxTriggerCount = null,
+        bool? isCommandCard = null, bool? preferTopmostMatch = null, bool? isNoblePhantasm = null, bool delayTrigger = false)
     {
         if (maxTriggerCount is <= 0)
             throw new ArgumentOutOfRangeException(nameof(maxTriggerCount), "触发次数上限必须为正整数。");
         Target = target;
         Threshold = threshold;
         MaxTriggerCount = maxTriggerCount;
-        IsNoblePhantasm = isNoblePhantasm ?? IsNoblePhantasmName(target.Name);
-        IsCommandCard = !IsNoblePhantasm && (isCommandCard ?? IsCommandCardName(target.Name));
-        PreferTopmostMatch = !IsCardRule && (preferTopmostMatch ?? IsSupportName(target.Name));
+        DelayTrigger = delayTrigger;
+        IsNoblePhantasm = !DelayTrigger && (isNoblePhantasm ?? IsNoblePhantasmName(target.Name));
+        IsCommandCard = !DelayTrigger && !IsNoblePhantasm && (isCommandCard ?? IsCommandCardName(target.Name));
+        PreferTopmostMatch = !DelayTrigger && !IsCardRule && (preferTopmostMatch ?? IsSupportName(target.Name));
     }
 
     public void ResetForRun()
@@ -58,9 +63,13 @@ public sealed class ImageClickRule : ObservableObject
         return HasReachedTriggerLimit;
     }
 
-    public ImageClickRule WithSettings(double threshold, int? maxTriggerCount, bool? isCommandCard = null, bool? preferTopmostMatch = null, bool? isNoblePhantasm = null) =>
-        Copy(Target, threshold, maxTriggerCount, isCommandCard ?? IsCommandCard, preferTopmostMatch ?? PreferTopmostMatch, isNoblePhantasm ?? IsNoblePhantasm);
-    public ImageClickRule WithTarget(ImageMatchTarget target) => Copy(target, Threshold, MaxTriggerCount, IsCommandCard, PreferTopmostMatch, IsNoblePhantasm);
+    public ImageClickRule WithSettings(double threshold, int? maxTriggerCount,
+        bool? isCommandCard = null, bool? preferTopmostMatch = null, bool? isNoblePhantasm = null, bool? delayTrigger = null) =>
+        Copy(Target, threshold, maxTriggerCount, isCommandCard ?? IsCommandCard, preferTopmostMatch ?? PreferTopmostMatch,
+            isNoblePhantasm ?? IsNoblePhantasm, delayTrigger ?? DelayTrigger);
+
+    public ImageClickRule WithTarget(ImageMatchTarget target) =>
+        Copy(target, Threshold, MaxTriggerCount, IsCommandCard, PreferTopmostMatch, IsNoblePhantasm, DelayTrigger);
 
     public static bool IsCommandCardName(string name) => new[] { "红卡", "蓝卡", "绿卡", "Buster", "Arts", "Quick" }
         .Contains(name.Trim(), StringComparer.OrdinalIgnoreCase);
@@ -80,7 +89,9 @@ public sealed class ImageClickRule : ObservableObject
             || normalized.Equals("NP", StringComparison.OrdinalIgnoreCase);
     }
 
-    private ImageClickRule Copy(ImageMatchTarget target, double threshold, int? maxTriggerCount, bool isCommandCard, bool preferTopmostMatch, bool isNoblePhantasm) => new(target, threshold, maxTriggerCount, isCommandCard, preferTopmostMatch, isNoblePhantasm)
+    private ImageClickRule Copy(ImageMatchTarget target, double threshold, int? maxTriggerCount,
+        bool isCommandCard, bool preferTopmostMatch, bool isNoblePhantasm, bool delayTrigger) =>
+        new(target, threshold, maxTriggerCount, isCommandCard, preferTopmostMatch, isNoblePhantasm, delayTrigger)
     {
         _triggerCount = this._triggerCount,
         WasVisible = this.WasVisible,

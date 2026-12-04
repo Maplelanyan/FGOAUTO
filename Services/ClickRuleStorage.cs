@@ -1,14 +1,18 @@
 using System.Globalization;
+using System.Text.Json.Serialization;
 using FgoAuto.Models;
 
 namespace FgoAuto.Services;
 
-public sealed record ClickRuleConfiguration(string TargetId, double Threshold, int? MaxTriggerCount, bool? IsCommandCard = null, bool? PreferTopmostMatch = null, bool? IsNoblePhantasm = null);
+public sealed record ClickRuleConfiguration(string TargetId, double Threshold, int? MaxTriggerCount,
+    bool? IsCommandCard = null, bool? PreferTopmostMatch = null, bool? IsNoblePhantasm = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool DelayTrigger = false);
 
 public static class ClickRuleStorage
 {
     public static string Serialize(ImageClickRule rule) =>
-        $"{rule.Target.Id}\t{rule.Threshold.ToString("0.00", CultureInfo.InvariantCulture)}\t{rule.MaxTriggerCount?.ToString(CultureInfo.InvariantCulture) ?? string.Empty}\t{rule.IsCommandCard}\t{rule.PreferTopmostMatch}\t{rule.IsNoblePhantasm}";
+        $"{rule.Target.Id}\t{rule.Threshold.ToString("0.00", CultureInfo.InvariantCulture)}\t{rule.MaxTriggerCount?.ToString(CultureInfo.InvariantCulture) ?? string.Empty}\t{rule.IsCommandCard}\t{rule.PreferTopmostMatch}\t{rule.IsNoblePhantasm}"
+        + (rule.DelayTrigger ? "\tTrue" : string.Empty);
 
     public static IReadOnlyList<ClickRuleConfiguration> Parse(IEnumerable<string> lines)
     {
@@ -50,8 +54,12 @@ public static class ClickRuleStorage
                     throw new InvalidDataException($"第 {lineNumber} 行规则“{targetId}”的宝具设置无效。");
                 isNoblePhantasm = noblePhantasm;
             }
+            var delayTrigger = false;
+            if (parts.Length > 6 && !string.IsNullOrWhiteSpace(parts[6]) && !bool.TryParse(parts[6], out delayTrigger))
+                throw new InvalidDataException($"第 {lineNumber} 行规则“{targetId}”的延迟触发设置无效。");
             if (targetIds.Add(targetId))
-                configurations.Add(new ClickRuleConfiguration(targetId, threshold, limit, isCommandCard, preferTopmostMatch, isNoblePhantasm));
+                configurations.Add(new ClickRuleConfiguration(targetId, threshold, limit,
+                    isCommandCard, preferTopmostMatch, isNoblePhantasm, delayTrigger));
         }
         return configurations;
     }
