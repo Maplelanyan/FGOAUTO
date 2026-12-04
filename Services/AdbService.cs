@@ -1,5 +1,10 @@
+using System.Buffers.Binary;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
 using System.Text;
 using FgoAuto.Models;
 
@@ -7,6 +12,11 @@ namespace FgoAuto.Services;
 
 public sealed class AdbService : IDisposable
 {
+    private const uint AdbConnectCommand = 0x4E584E43; // CNXN
+    private const uint AdbAuthCommand = 0x48545541; // AUTH
+    private const int AdbPacketHeaderSize = 24;
+    private const int MaxAdbPayloadLength = 1024 * 1024;
+    private static readonly TimeSpan AdbProbeTimeout = TimeSpan.FromMilliseconds(400);
     private readonly SemaphoreSlim _captureGate = new(1, 1);
     private readonly CancellationTokenSource _lifetime = new();
     private AdbFastCaptureSession? _captureSession;
@@ -66,6 +76,136 @@ public sealed class AdbService : IDisposable
             }
         }
         return devices;
+    }
+
+    public async Task<IReadOnlyList<string>> AutoConnectLocalDevicesAsync(string adbPath, CancellationToken cancellationToken = default)
+    {
+        var existingDevices = await ListDevicesAsync(adbPath, cancellationToken).ConfigureAwait(false);
+        var readySerials = existingDevices
+            .Where(device => device.IsReady)
+            .Select(device => device.Serial)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var candidates = GetLocalListenerEndpoints()
+            .Where(endpoint => !readySerials.Contains(endpoint.Serial))
+            .DistinctBy(endpoint => endpoint.Serial, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        if (candidates.Length == 0)
+            return [];
+
+        var adbEndpoints = new ConcurrentBag<LocalAdbEndpoint>();
+        await Parallel.ForEachAsync(candidates, new ParallelOptions
+        {
+            CancellationToken = cancellationToken,
+            MaxDegreeOfParallelism = 16
+        }, async (endpoint, token) =>
+        {
+            if (await IsAdbEndpointAsync(endpoint, token).ConfigureAwait(false))
+                adbEndpoints.Add(endpoint);
+        }).ConfigureAwait(false);
+
+        if (adbEndpoints.IsEmpty)
+            return [];
+
+        foreach (var endpoint in adbEndpoints.OrderBy(endpoint => endpoint.Serial, StringComparer.OrdinalIgnoreCase))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                await RunAsync(adbPath, ["connect", endpoint.Target], cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is IOException or InvalidOperationException or TimeoutException)
+            {
+                // A device can disappear after the local ADB handshake. Keep other discovered devices usable.
+            }
+        }
+
+        var connectedDevices = await ListDevicesAsync(adbPath, cancellationToken).ConfigureAwait(false);
+        var oldSerials = existingDevices.Select(device => device.Serial).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return connectedDevices
+            .Where(device => !oldSerials.Contains(device.Serial))
+            .Select(device => device.Serial)
+            .ToArray();
+    }
+
+    private static IReadOnlyList<LocalAdbEndpoint> GetLocalListenerEndpoints()
+    {
+        try
+        {
+            return IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners()
+                .Where(listener => listener.Port != 5037)
+                .Select(listener => new LocalAdbEndpoint(GetConnectHost(listener.Address), listener.Port))
+                .DistinctBy(endpoint => endpoint.Serial, StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+        }
+        catch (NetworkInformationException)
+        {
+            return [];
+        }
+    }
+
+    private static string GetConnectHost(IPAddress address)
+    {
+        if (address.Equals(IPAddress.Any))
+            return IPAddress.Loopback.ToString();
+        if (address.Equals(IPAddress.IPv6Any))
+            return IPAddress.IPv6Loopback.ToString();
+        return address.ToString();
+    }
+
+    private static async Task<bool> IsAdbEndpointAsync(LocalAdbEndpoint endpoint, CancellationToken cancellationToken)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(AdbProbeTimeout);
+        try
+        {
+            using var client = new TcpClient(endpoint.Address.AddressFamily);
+            await client.ConnectAsync(endpoint.Address, endpoint.Port, timeout.Token).ConfigureAwait(false);
+
+            var banner = Encoding.ASCII.GetBytes("host::features=shell_v2\0");
+            var packet = new byte[AdbPacketHeaderSize + banner.Length];
+            BinaryPrimitives.WriteUInt32LittleEndian(packet.AsSpan(0, 4), AdbConnectCommand);
+            BinaryPrimitives.WriteUInt32LittleEndian(packet.AsSpan(4, 4), 0x01000001);
+            BinaryPrimitives.WriteUInt32LittleEndian(packet.AsSpan(8, 4), MaxAdbPayloadLength);
+            BinaryPrimitives.WriteUInt32LittleEndian(packet.AsSpan(12, 4), (uint)banner.Length);
+            BinaryPrimitives.WriteUInt32LittleEndian(packet.AsSpan(16, 4), Checksum(banner));
+            BinaryPrimitives.WriteUInt32LittleEndian(packet.AsSpan(20, 4), ~AdbConnectCommand);
+            banner.CopyTo(packet.AsSpan(AdbPacketHeaderSize));
+
+            var stream = client.GetStream();
+            await stream.WriteAsync(packet, timeout.Token).ConfigureAwait(false);
+            var response = new byte[AdbPacketHeaderSize];
+            await stream.ReadExactlyAsync(response, timeout.Token).ConfigureAwait(false);
+
+            var command = BinaryPrimitives.ReadUInt32LittleEndian(response.AsSpan(0, 4));
+            var dataLength = BinaryPrimitives.ReadUInt32LittleEndian(response.AsSpan(12, 4));
+            var magic = BinaryPrimitives.ReadUInt32LittleEndian(response.AsSpan(20, 4));
+            return magic == ~command
+                && command is AdbConnectCommand or AdbAuthCommand
+                && dataLength <= MaxAdbPayloadLength;
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return false;
+        }
+        catch (Exception exception) when (exception is IOException or SocketException)
+        {
+            return false;
+        }
+    }
+
+    private static uint Checksum(ReadOnlySpan<byte> data)
+    {
+        uint checksum = 0;
+        foreach (var value in data)
+            checksum += value;
+        return checksum;
+    }
+
+    private sealed record LocalAdbEndpoint(string Host, int Port)
+    {
+        public string Target => Host.Contains(':') ? $"[{Host}]:{Port}" : $"{Host}:{Port}";
+        public string Serial => Target;
+        public IPAddress Address => IPAddress.Parse(Host);
     }
 
     public async Task<byte[]> CaptureScreenshotAsync(string adbPath, string serial, CancellationToken cancellationToken = default)

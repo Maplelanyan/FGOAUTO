@@ -130,12 +130,17 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     {
         try
         {
+            StatusText = "正在扫描设备并自动连接本机模拟器…";
             if (!IsRunning)
                 await _adb.ResetCaptureConnectionAsync();
+            var autoConnected = await _adb.AutoConnectLocalDevicesAsync(AdbPath);
             var found = await _adb.ListDevicesAsync(AdbPath);
             Devices.Clear();
             foreach (var device in found)
                 Devices.Add(device);
+
+            if (autoConnected.Count > 0)
+                AddLog($"已自动连接本机 ADB 设备：{string.Join("、", autoConnected)}");
 
             if (SelectedDevice is null || !Devices.Any(device => device.Serial == SelectedDevice.Serial))
                 SelectedDevice = Devices.FirstOrDefault(device => device.IsReady) ?? Devices.FirstOrDefault();
@@ -144,8 +149,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             StatusText = readyCount > 0
                 ? $"已识别 {readyCount} 台可用设备"
                 : Devices.Any()
-                    ? "检测到设备，但尚未授权 USB 调试；请查看平板上的授权提示后再刷新。"
-                    : "未检测到 ADB 设备；检查 USB 调试授权和连接方式。";
+                    ? "检测到设备，但尚未授权 ADB；请在设备上允许 USB 调试后重试。"
+                    : "未检测到 ADB 设备；请连接 USB 设备或启动已开启 ADB 的模拟器。";
             AddLog(StatusText);
         }
         catch (Exception exception)

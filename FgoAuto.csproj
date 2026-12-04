@@ -15,6 +15,7 @@
     <Content Include="Assets\fgo-capture.jar" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Assets\platform.ico" />
     <Content Include="Assets\scrcpy-server-v5.0.1;Assets\scrcpy-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="platform-tools\adb.exe;platform-tools\AdbWinApi.dll;platform-tools\AdbWinUsbApi.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Link="platform-tools\%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>
