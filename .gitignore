@@ -2,3 +2,4 @@ bin/
 obj/
 .build-tools/
 .vs/
+*.user

@@ -255,6 +255,7 @@
 
                                     <Button Classes="stage-btn"
                                             Command="{Binding CaptureScreenshotCommand}"
+                                            IsEnabled="{Binding !IsRunning}"
                                             IsVisible="{Binding !IsPreviewFrozen}"
                                             ToolTip.Tip="读取一帧原始分辨率截图">
                                         <StackPanel Orientation="Horizontal" Spacing="5">
@@ -613,6 +614,7 @@
                                     <Border Grid.Column="1" />
                                     <Button Grid.Column="2" Classes="apple-tinted" Padding="9,4" FontSize="12"
                                             Command="{Binding TestSelectedClickRuleMatchCommand}"
+                                            IsEnabled="{Binding !IsRunning}"
                                             ToolTip.Tip="抓取当前画面测试此规则的匹配度，并在预览图上高亮标出命中框"
                                             Content="测试匹配" />
                                     <Button Grid.Column="3" Classes="apple-danger-tinted" Padding="8,4" FontSize="12"
@@ -753,6 +755,7 @@
                                 <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
                                     <Button Classes="apple-secondary" HorizontalAlignment="Stretch"
                                             Command="{Binding TestSelectedImageMatchCommand}"
+                                            IsEnabled="{Binding !IsRunning}"
                                             Content="测试匹配" />
                                     <Button Grid.Column="1" Classes="apple-danger-tinted" HorizontalAlignment="Stretch"
                                             Command="{Binding DeleteSelectedImageTargetCommand}"

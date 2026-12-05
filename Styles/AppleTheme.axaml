@@ -310,6 +310,11 @@
         <Setter Property="Background" Value="#42434F" />
         <Setter Property="Foreground" Value="White" />
     </Style>
+    <Style Selector="Button.stage-btn:disabled /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="#2A2B33" />
+        <Setter Property="Foreground" Value="#F2F2F7" />
+        <Setter Property="Opacity" Value="0.42" />
+    </Style>
 
     <!-- Segmented Control -->
     <Style Selector="Border.segment-track">

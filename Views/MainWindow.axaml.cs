@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using FgoAuto.Controls;
@@ -42,6 +43,13 @@ public partial class MainWindow : Window
     {
         SettingsButton.Flyout?.Hide();
         Splash.Play();
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == WindowStateProperty && DataContext is MainViewModel viewModel)
+            viewModel.SetPreviewSuspended(WindowState == WindowState.Minimized);
     }
 
     protected override void OnKeyDown(KeyEventArgs e)

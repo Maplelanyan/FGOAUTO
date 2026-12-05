@@ -15,6 +15,7 @@ public partial class MainViewModel
 {
     private bool _livePreviewEnabled;
     private bool _previewDisposed;
+    private volatile bool _previewSuspended;
     private readonly SemaphoreSlim _previewLifecycle = new(1, 1);
     private readonly Stopwatch _previewFpsClock = new();
     private CancellationTokenSource? _previewCancellation;
@@ -135,7 +136,7 @@ public partial class MainViewModel
             AddLog($"实时视频已断开：{error.Message}");
             return;
         }
-        if (IsPreviewFrozen) return;
+        if (IsPreviewFrozen || _previewSuspended) return;
         using var frame = stream.TakeLatestFrame();
         if (frame is not null)
         {
@@ -165,8 +166,22 @@ public partial class MainViewModel
         }
     }
 
+    public void SetPreviewSuspended(bool suspended)
+    {
+        if (_previewSuspended == suspended)
+            return;
+        _previewSuspended = suspended;
+        if (!suspended && !_previewDisposed)
+        {
+            _previewFpsClock.Restart();
+            _previewFramesInPeriod = 0;
+            OnPreviewTick(null, EventArgs.Empty);
+        }
+    }
+
     private void OnVideoFrameAvailable()
     {
+        if (_previewSuspended || IsPreviewFrozen) return;
         if (Interlocked.Exchange(ref _previewDispatchPending, 1) != 0) return;
         Dispatcher.UIThread.Post(() =>
         {

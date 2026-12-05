@@ -10,6 +10,7 @@ public partial class MainViewModel
 {
     private readonly ObservableCollection<ImageClickRule> _emptyClickRules = [];
     private RuleSet? _selectedRuleSet;
+    private bool _applyingRuleSetLibrary;
 
     public ObservableCollection<RuleSet> RuleSets { get; } = [];
     public ObservableCollection<ImageClickRule> ClickRules => SelectedRuleSet?.Rules ?? _emptyClickRules;
@@ -28,6 +29,8 @@ public partial class MainViewModel
             OnPropertyChanged(nameof(ActiveRuleSetSummary));
             OnPropertyChanged(nameof(AutomationStateText));
             SelectedClickRule = value.Rules.FirstOrDefault();
+            if (!_applyingRuleSetLibrary)
+                MarkUnsavedChanges();
             StatusText = $"已切换到套装“{value.Name}”（{value.Rules.Count} 条规则）。";
         }
     }
@@ -129,10 +132,18 @@ public partial class MainViewModel
             }
             loaded.Add(new RuleSet(configuration.Id, configuration.Name, rules));
         }
-        RuleSets.Clear();
-        foreach (var set in loaded)
-            RuleSets.Add(set);
-        SelectedRuleSet = RuleSets.First(set => set.Id.Equals(library.SelectedRuleSetId, StringComparison.OrdinalIgnoreCase));
+        _applyingRuleSetLibrary = true;
+        try
+        {
+            RuleSets.Clear();
+            foreach (var set in loaded)
+                RuleSets.Add(set);
+            SelectedRuleSet = RuleSets.First(set => set.Id.Equals(library.SelectedRuleSetId, StringComparison.OrdinalIgnoreCase));
+        }
+        finally
+        {
+            _applyingRuleSetLibrary = false;
+        }
         HasUnsavedChanges = false;
         NotifyCollectionEmptyStates();
         if (missing.Count > 0)

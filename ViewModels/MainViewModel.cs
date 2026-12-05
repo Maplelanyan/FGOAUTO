@@ -171,6 +171,11 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     private async Task CaptureScreenshotAsync()
     {
+        if (IsRunning)
+        {
+            StatusText = "自动执行进行中，请先停止后再手动截图。";
+            return;
+        }
         if (!TryGetReadyDevice(out var device))
             return;
 
@@ -354,6 +359,11 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
     private async Task TestImageTargetMatchCoreAsync(ImageMatchTarget target, ImageClickRule? ruleOverride = null)
     {
+        if (IsRunning)
+        {
+            StatusText = "自动执行进行中，请先停止后再测试匹配。";
+            return;
+        }
         if (!TryGetReadyDevice(out var device))
             return;
 
@@ -774,7 +784,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                     async (candidate, token) =>
                     {
                         if (firstCard) { firstCard = false; return candidate; }
-                        clickFrame = await _adb.CaptureFrameAsync(AdbPath, device.Serial, token);
+                        clickFrame = await CaptureAutomationFrameAsync(device.Serial, token);
                         if (!FrameGuard.IsSameScene(frame.Image, clickFrame.Image))
                         {
                             skippedReason = "选卡画面已经切换";

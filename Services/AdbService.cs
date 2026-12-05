@@ -132,7 +132,10 @@ public sealed class AdbService : IDisposable
         try
         {
             return IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners()
-                .Where(listener => listener.Port != 5037)
+                .Where(listener => listener.Address.AddressFamily == AddressFamily.InterNetwork
+                    && (IPAddress.IsLoopback(listener.Address) || listener.Address.Equals(IPAddress.Any))
+                    && listener.Port >= 1024
+                    && listener.Port != 5037)
                 .Select(listener => new LocalAdbEndpoint(GetConnectHost(listener.Address), listener.Port))
                 .DistinctBy(endpoint => endpoint.Serial, StringComparer.OrdinalIgnoreCase)
                 .ToArray();
