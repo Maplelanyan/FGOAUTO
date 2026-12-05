@@ -84,7 +84,7 @@ public sealed class AdbVideoPreview : IDisposable, IAsyncDisposable
             var decoderPort = ((IPEndPoint)session._decoderListener.LocalEndpoint).Port;
             var options = $"CLASSPATH={RemotePath} app_process / com.genymobile.scrcpy.Server {ServerVersion} "
                 + $"scid={scid} tunnel_forward=true audio=false control=false cleanup=false "
-                + "raw_stream=true send_dummy_byte=true max_size=864 max_fps=30 video_bit_rate=4000000 "
+                + "raw_stream=true send_dummy_byte=true max_size=864 max_fps=60 video_bit_rate=6000000 "
                 + "video_codec_options=i-frame-interval=1";
             session._server = session.StartAdb(["shell", "-T", options]);
             _ = session._server.StandardOutput.ReadToEndAsync();

@@ -107,7 +107,7 @@ public partial class MainViewModel
             _previewTimer.Tick += OnPreviewTick;
             OnPreviewTick(null, EventArgs.Empty);
             _previewTimer.Start();
-            AddLog("实时视频已连接，目标 30 帧/秒；预览与规则识别独立运行。");
+            AddLog("实时视频已连接，目标 60 帧/秒；预览与规则识别独立运行。");
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception error)
@@ -159,7 +159,7 @@ public partial class MainViewModel
         if (_previewFpsClock.Elapsed.TotalSeconds >= 1 && LivePreviewImage is { } image)
         {
             var fps = _previewFramesInPeriod / _previewFpsClock.Elapsed.TotalSeconds;
-            LivePreviewStatus = $"实时 {fps:F1} 帧/秒 · {image.PixelSize.Width} × {image.PixelSize.Height} · 目标 30 帧/秒";
+            LivePreviewStatus = $"实时 {fps:F1} 帧/秒 · {image.PixelSize.Width} × {image.PixelSize.Height} · 目标 60 帧/秒";
             _previewFramesInPeriod = 0;
             _previewFpsClock.Restart();
         }
