@@ -60,3 +60,8 @@ dotnet run
 - **.NET 10 / Avalonia 12 / CommunityToolkit.Mvvm / OpenCvSharp4**
 - 实时视频预览使用 [scrcpy 5.0.1](https://github.com/Genymobile/scrcpy/releases/tag/v5.0.1) 官方服务端（Apache 2.0，见 [Assets/scrcpy-LICENSE.txt](Assets/scrcpy-LICENSE.txt)），仅用于只读视频流，不安装 APK。
 - 随程序提供预编译的 `Assets/fgo-capture.jar`（通过 `app_process` 临时运行，停止后自动退出）。
+
+## 许可证
+
+本项目基于 [MIT License](LICENSE) 开源。
+
