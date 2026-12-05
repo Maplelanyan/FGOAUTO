@@ -97,6 +97,33 @@ public partial class MainViewModel
     [NotifyPropertyChangedFor(nameof(HasTargetSearchText))]
     public partial string TargetSearchText { get; set; } = string.Empty;
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsSwipeUp), nameof(IsSwipeDown), nameof(IsSwipeLeft), nameof(IsSwipeRight))]
+    public partial SwipeDirection SelectedSwipeDirection { get; set; } = SwipeDirection.Up;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SwipeDistancePreviewText))]
+    public partial string SelectedSwipeSpeed { get; set; } = ImageClickRule.DefaultSwipeSpeedPxPerSec.ToString(CultureInfo.InvariantCulture);
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SwipeDistancePreviewText))]
+    public partial string SelectedSwipeDurationMs { get; set; } = ImageClickRule.DefaultSwipeDurationMs.ToString(CultureInfo.InvariantCulture);
+
+    [ObservableProperty]
+    public partial int SelectedSwipeOriginIndex { get; set; }
+
+    public IReadOnlyList<string> SwipeOriginNames { get; } = ["屏幕中心（推荐）", "命中目标中心"];
+
+    public bool IsSwipeRuleModeSelected => SelectedRuleModeIndex == SwipeRuleModeIndex;
+    public bool IsSwipeUp => SelectedSwipeDirection == SwipeDirection.Up;
+    public bool IsSwipeDown => SelectedSwipeDirection == SwipeDirection.Down;
+    public bool IsSwipeLeft => SelectedSwipeDirection == SwipeDirection.Left;
+    public bool IsSwipeRight => SelectedSwipeDirection == SwipeDirection.Right;
+    public string SwipeDistancePreviewText =>
+        TryParseSwipeSpeed(SelectedSwipeSpeed, out var speed) && TryParseSwipeDuration(SelectedSwipeDurationMs, out var duration)
+            ? $"预计单次滑动约 {Math.Max(10, (int)Math.Round(speed * (duration / 1000.0)))} px（安全边距内自动限幅）"
+            : "速度范围 100–6000 px/s，时长范围 50–3000 ms";
+
     public event Action? RenameRuleSetFocusRequested;
     public event Action<bool>? SidebarVisibilityChanged;
 
@@ -318,6 +345,15 @@ public partial class MainViewModel
     {
         IsConfirmingDeleteRuleSet = false;
         DeleteRuleSet();
+    }
+
+    [RelayCommand]
+    private void SelectSwipeDirection(string? directionIndex)
+    {
+        if (IsRunning || !int.TryParse(directionIndex, NumberStyles.Integer, CultureInfo.InvariantCulture, out var idx)
+            || idx is < 0 or > 3)
+            return;
+        SelectedSwipeDirection = (SwipeDirection)idx;
     }
 
     [RelayCommand]
@@ -646,10 +682,47 @@ public partial class MainViewModel
 
     partial void OnSelectedRuleModeIndexChanged(int value)
     {
+        OnPropertyChanged(nameof(IsSwipeRuleModeSelected));
         if (_syncingRuleEditor)
             return;
         TryAutoApplySelectedRuleSettings();
     }
+
+    partial void OnSelectedSwipeDirectionChanged(SwipeDirection value)
+    {
+        if (_syncingRuleEditor)
+            return;
+        TryAutoApplySelectedRuleSettings();
+    }
+
+    partial void OnSelectedSwipeSpeedChanged(string value)
+    {
+        if (_syncingRuleEditor)
+            return;
+        TryAutoApplySelectedRuleSettings();
+    }
+
+    partial void OnSelectedSwipeDurationMsChanged(string value)
+    {
+        if (_syncingRuleEditor)
+            return;
+        TryAutoApplySelectedRuleSettings();
+    }
+
+    partial void OnSelectedSwipeOriginIndexChanged(int value)
+    {
+        if (_syncingRuleEditor)
+            return;
+        TryAutoApplySelectedRuleSettings();
+    }
+
+    private static bool TryParseSwipeSpeed(string value, out int speed) =>
+        int.TryParse(value.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out speed)
+        && speed is >= ImageClickRule.MinSwipeSpeedPxPerSec and <= ImageClickRule.MaxSwipeSpeedPxPerSec;
+
+    private static bool TryParseSwipeDuration(string value, out int durationMs) =>
+        int.TryParse(value.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out durationMs)
+        && durationMs is >= ImageClickRule.MinSwipeDurationMs and <= ImageClickRule.MaxSwipeDurationMs;
 
     private void TryAutoApplySelectedRuleSettings()
     {
@@ -668,24 +741,49 @@ public partial class MainViewModel
             RuleValidationError = "次数上限需为正整数（或留空表示无限次），当前修改尚未生效。";
             return;
         }
-        RuleValidationError = string.Empty;
         if (SelectedRuleModeIndex < 0 || SelectedRuleModeIndex >= RuleModeNames.Count)
             return;
+
+        var isSwipe = SelectedRuleModeIndex == SwipeRuleModeIndex;
+        var swipeSpeed = rule.SwipeSpeedPxPerSec;
+        var swipeDuration = rule.SwipeDurationMs;
+        if (isSwipe)
+        {
+            if (!TryParseSwipeSpeed(SelectedSwipeSpeed, out swipeSpeed))
+            {
+                RuleValidationError = $"拖动速度需在 {ImageClickRule.MinSwipeSpeedPxPerSec} 到 {ImageClickRule.MaxSwipeSpeedPxPerSec} px/s 之间，当前修改尚未生效。";
+                return;
+            }
+            if (!TryParseSwipeDuration(SelectedSwipeDurationMs, out swipeDuration))
+            {
+                RuleValidationError = $"拖动时长需在 {ImageClickRule.MinSwipeDurationMs} 到 {ImageClickRule.MaxSwipeDurationMs} ms 之间，当前修改尚未生效。";
+                return;
+            }
+        }
+        RuleValidationError = string.Empty;
 
         var isCommandCard = SelectedRuleModeIndex == 2;
         var preferTopmost = SelectedRuleModeIndex == 1;
         var isNoble = SelectedRuleModeIndex == 3;
         var delayTrigger = SelectedRuleModeIndex == DelayedRuleModeIndex;
+        var swipeDirection = SelectedSwipeDirection;
+        var swipeFromTarget = SelectedSwipeOriginIndex == 1;
 
         if (Math.Abs(rule.Threshold - threshold) < 0.0001
             && rule.MaxTriggerCount == triggerLimit
             && rule.IsCommandCard == isCommandCard
             && rule.PreferTopmostMatch == preferTopmost
             && rule.IsNoblePhantasm == isNoble
-            && rule.DelayTrigger == delayTrigger)
+            && rule.DelayTrigger == delayTrigger
+            && rule.IsSwipe == isSwipe
+            && (!isSwipe || (rule.SwipeDirection == swipeDirection
+                && rule.SwipeSpeedPxPerSec == swipeSpeed
+                && rule.SwipeDurationMs == swipeDuration
+                && rule.SwipeFromTargetCenter == swipeFromTarget)))
             return;
 
-        rule.UpdateSettings(threshold, triggerLimit, isCommandCard, preferTopmost, isNoble, delayTrigger);
+        rule.UpdateSettings(threshold, triggerLimit, isCommandCard, preferTopmost, isNoble, delayTrigger,
+            isSwipe, swipeDirection, swipeSpeed, swipeDuration, swipeFromTarget);
         MarkUnsavedChanges();
     }
 }

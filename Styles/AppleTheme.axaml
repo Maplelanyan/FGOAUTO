@@ -56,6 +56,9 @@
                     <SolidColorBrush x:Key="NobleSoftBgBrush" Color="#18AF52DE" />
                     <SolidColorBrush x:Key="NobleTextBrush" Color="#8930B8" />
 
+                    <SolidColorBrush x:Key="SwipeSoftBgBrush" Color="#1800A8E8" />
+                    <SolidColorBrush x:Key="SwipeTextBrush" Color="#0077A8" />
+
                     <SolidColorBrush x:Key="ListSelectedBgBrush" Color="#14007AFF" />
                     <SolidColorBrush x:Key="ListHoverBgBrush" Color="#0A000000" />
 
@@ -113,6 +116,9 @@
                     <SolidColorBrush x:Key="NobleBrush" Color="#BF5AF2" />
                     <SolidColorBrush x:Key="NobleSoftBgBrush" Color="#26BF5AF2" />
                     <SolidColorBrush x:Key="NobleTextBrush" Color="#D580FF" />
+
+                    <SolidColorBrush x:Key="SwipeSoftBgBrush" Color="#2632ADE6" />
+                    <SolidColorBrush x:Key="SwipeTextBrush" Color="#64D2FF" />
 
                     <SolidColorBrush x:Key="ListSelectedBgBrush" Color="#280A84FF" />
                     <SolidColorBrush x:Key="ListHoverBgBrush" Color="#10FFFFFF" />

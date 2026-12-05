@@ -7,7 +7,12 @@ namespace FgoAuto.Services;
 public sealed record ClickRuleConfiguration(string TargetId, double Threshold, int? MaxTriggerCount,
     bool? IsCommandCard = null, bool? PreferTopmostMatch = null, bool? IsNoblePhantasm = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool DelayTrigger = false,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool IsDisabled = false);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool IsDisabled = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool IsSwipe = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] SwipeDirection SwipeDirection = SwipeDirection.Up,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int SwipeSpeed = 0,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int SwipeDurationMs = 0,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool SwipeFromTarget = false);
 
 public static class ClickRuleStorage
 {

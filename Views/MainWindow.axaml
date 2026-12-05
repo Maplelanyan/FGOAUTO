@@ -611,6 +611,12 @@
                                                                        Foreground="{DynamicResource SuccessTextBrush}" />
                                                         </Border>
                                                         <Border CornerRadius="5" Padding="6,2"
+                                                                Background="{DynamicResource SwipeSoftBgBrush}"
+                                                                IsVisible="{Binding IsSwipe}">
+                                                            <TextBlock Text="{Binding ModeBadgeText}" FontSize="10.5" FontWeight="SemiBold"
+                                                                       Foreground="{DynamicResource SwipeTextBrush}" />
+                                                        </Border>
+                                                        <Border CornerRadius="5" Padding="6,2"
                                                                 Background="{DynamicResource ControlBgBrush}"
                                                                 IsVisible="{Binding IsStandardMode}">
                                                             <TextBlock Text="{Binding ModeBadgeText}" FontSize="10.5" FontWeight="Medium"
@@ -656,7 +662,9 @@
 
                         <!-- Selected Rule Inspector Card -->
                         <Border Grid.Row="4" Classes="apple-card" Padding="12"
+                                MaxHeight="380"
                                 IsVisible="{Binding HasSelectedClickRule}">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto">
                             <StackPanel Spacing="9">
                                 <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="6" VerticalAlignment="Center">
                                     <ToggleSwitch IsChecked="{Binding SelectedRuleIsEnabled}"
@@ -696,6 +704,62 @@
                                                   HorizontalAlignment="Stretch" />
                                     </Grid>
 
+                                    <!-- Swipe-specific Parameters -->
+                                    <Border Classes="apple-subtle-card" Padding="9"
+                                            IsVisible="{Binding IsSwipeRuleModeSelected}">
+                                        <StackPanel Spacing="8">
+                                            <Grid ColumnDefinitions="56,*" ColumnSpacing="8" VerticalAlignment="Center">
+                                                <TextBlock Text="拖动方向" Classes="muted" VerticalAlignment="Center" />
+                                                <Border Grid.Column="1" Classes="segment-track">
+                                                    <Grid ColumnDefinitions="*,*,*,*">
+                                                        <Button Grid.Column="0" Classes="segment-item" Padding="4,4" FontSize="11.5"
+                                                                Classes.active="{Binding IsSwipeUp}"
+                                                                Command="{Binding SelectSwipeDirectionCommand}" CommandParameter="0"
+                                                                Content="↑ 上" />
+                                                        <Button Grid.Column="1" Classes="segment-item" Padding="4,4" FontSize="11.5"
+                                                                Classes.active="{Binding IsSwipeDown}"
+                                                                Command="{Binding SelectSwipeDirectionCommand}" CommandParameter="1"
+                                                                Content="↓ 下" />
+                                                        <Button Grid.Column="2" Classes="segment-item" Padding="4,4" FontSize="11.5"
+                                                                Classes.active="{Binding IsSwipeLeft}"
+                                                                Command="{Binding SelectSwipeDirectionCommand}" CommandParameter="2"
+                                                                Content="← 左" />
+                                                        <Button Grid.Column="3" Classes="segment-item" Padding="4,4" FontSize="11.5"
+                                                                Classes.active="{Binding IsSwipeRight}"
+                                                                Command="{Binding SelectSwipeDirectionCommand}" CommandParameter="3"
+                                                                Content="→ 右" />
+                                                    </Grid>
+                                                </Border>
+                                            </Grid>
+
+                                            <Grid ColumnDefinitions="56,*" ColumnSpacing="8" VerticalAlignment="Center">
+                                                <TextBlock Text="拖动起点" Classes="muted" VerticalAlignment="Center" />
+                                                <ComboBox Grid.Column="1"
+                                                          ItemsSource="{Binding SwipeOriginNames}"
+                                                          SelectedIndex="{Binding SelectedSwipeOriginIndex}"
+                                                          HorizontalAlignment="Stretch" />
+                                            </Grid>
+
+                                            <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                                                <StackPanel Grid.Column="0" Spacing="3">
+                                                    <TextBlock Text="速度 (px/s)" Classes="caption" />
+                                                    <TextBox Text="{Binding SelectedSwipeSpeed}"
+                                                             PlaceholderText="800"
+                                                             FontFamily="{StaticResource MonoFontFamily}" />
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="1" Spacing="3">
+                                                    <TextBlock Text="时长 (ms)" Classes="caption" />
+                                                    <TextBox Text="{Binding SelectedSwipeDurationMs}"
+                                                             PlaceholderText="400"
+                                                             FontFamily="{StaticResource MonoFontFamily}" />
+                                                </StackPanel>
+                                            </Grid>
+
+                                            <TextBlock Text="{Binding SwipeDistancePreviewText}"
+                                                       Classes="caption" TextWrapping="Wrap" />
+                                        </StackPanel>
+                                    </Border>
+
                                     <Grid ColumnDefinitions="64,*,56" ColumnSpacing="8" VerticalAlignment="Center">
                                         <TextBlock Text="匹配阈值" Classes="muted" VerticalAlignment="Center" />
                                         <Slider Grid.Column="1"
@@ -733,6 +797,7 @@
                                 <TextBlock Text="修改即时生效并自动保存；关闭单条规则可临时跳过。"
                                            Classes="caption" TextWrapping="Wrap" />
                             </StackPanel>
+                            </ScrollViewer>
                         </Border>
                     </Grid>
 

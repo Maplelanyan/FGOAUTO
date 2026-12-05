@@ -15,7 +15,10 @@ public sealed class SelectionRegionEventArgs(int left, int top, int width, int h
     public int Height { get; } = height;
 }
 
-public sealed record PreviewMatchOverlay(int Left, int Top, int Width, int Height, string Label, bool IsPrimary, bool IsAmbiguous = false);
+public sealed record PreviewSwipeVector(int X1, int Y1, int X2, int Y2, string Label);
+
+public sealed record PreviewMatchOverlay(int Left, int Top, int Width, int Height, string Label, bool IsPrimary,
+    bool IsAmbiguous = false, PreviewSwipeVector? SwipeVector = null);
 
 public sealed class ScreenshotPreview : Control
 {
@@ -41,6 +44,11 @@ public sealed class ScreenshotPreview : Control
     private static readonly IBrush AmbiguousHitFill = new SolidColorBrush(Color.FromArgb(40, 255, 159, 10));
     private static readonly IPen AmbiguousHitPen = new Pen(new SolidColorBrush(Color.FromRgb(255, 159, 10)), 2);
     private static readonly IPen AmbiguousBadgePen = new Pen(new SolidColorBrush(Color.FromRgb(255, 159, 10)), 1.2);
+
+    private static readonly IBrush SwipeColorBrush = new SolidColorBrush(Color.FromRgb(50, 173, 230));
+    private static readonly IPen SwipeGlowPen = new Pen(new SolidColorBrush(Color.FromArgb(95, 50, 173, 230)), 7, lineCap: PenLineCap.Round);
+    private static readonly IPen SwipeLinePen = new Pen(new SolidColorBrush(Color.FromRgb(50, 173, 230)), 3, lineCap: PenLineCap.Round);
+    private static readonly IPen SwipeBadgePen = new Pen(new SolidColorBrush(Color.FromRgb(50, 173, 230)), 1.2);
 
     public static readonly StyledProperty<Bitmap?> SourceProperty =
         AvaloniaProperty.Register<ScreenshotPreview, Bitmap?>(nameof(Source));
@@ -184,7 +192,52 @@ public sealed class ScreenshotPreview : Control
                 }
                 if (!string.IsNullOrWhiteSpace(overlay.Label))
                     DrawLabelBadge(context, destination, hitRect, overlay.Label, badgePen);
+
+                if (overlay.SwipeVector is { } swipe)
+                    DrawSwipeArrow(context, destination, swipe, scaleX, scaleY);
             }
+        }
+    }
+
+    private static void DrawSwipeArrow(DrawingContext context, Rect bounds, PreviewSwipeVector swipe, double scaleX, double scaleY)
+    {
+        var start = new Point(bounds.X + swipe.X1 * scaleX, bounds.Y + swipe.Y1 * scaleY);
+        var end = new Point(bounds.X + swipe.X2 * scaleX, bounds.Y + swipe.Y2 * scaleY);
+        context.DrawLine(SwipeGlowPen, start, end);
+        context.DrawLine(SwipeLinePen, start, end);
+        context.DrawEllipse(Brushes.White, SwipeLinePen, start, 5, 5);
+
+        var dx = end.X - start.X;
+        var dy = end.Y - start.Y;
+        var len = Math.Sqrt(dx * dx + dy * dy);
+        if (len > 2)
+        {
+            var ux = dx / len;
+            var uy = dy / len;
+            const double headLen = 13;
+            const double headWidth = 7;
+            var tip = end;
+            var left = new Point(end.X - ux * headLen - uy * headWidth, end.Y - uy * headLen + ux * headWidth);
+            var right = new Point(end.X - ux * headLen + uy * headWidth, end.Y - uy * headLen - ux * headWidth);
+            var arrow = new StreamGeometry();
+            using (var g = arrow.Open())
+            {
+                g.BeginFigure(tip, true);
+                g.LineTo(left);
+                g.LineTo(right);
+                g.EndFigure(true);
+            }
+            context.DrawGeometry(SwipeColorBrush, null, arrow);
+        }
+
+        if (!string.IsNullOrWhiteSpace(swipe.Label))
+        {
+            var anchorRect = new Rect(
+                Math.Min(start.X, end.X),
+                Math.Min(start.Y, end.Y),
+                Math.Max(1, Math.Abs(end.X - start.X)),
+                Math.Max(1, Math.Abs(end.Y - start.Y)));
+            DrawLabelBadge(context, bounds, anchorRect, swipe.Label, SwipeBadgePen);
         }
     }
 

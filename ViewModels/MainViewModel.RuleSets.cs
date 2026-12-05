@@ -130,7 +130,12 @@ public partial class MainViewModel
                 if (targets.TryGetValue(rule.TargetId, out var target))
                     rules.Add(new ImageClickRule(target, rule.Threshold, rule.MaxTriggerCount,
                         rule.IsCommandCard, rule.PreferTopmostMatch, rule.IsNoblePhantasm, rule.DelayTrigger,
-                        isEnabled: !rule.IsDisabled));
+                        isEnabled: !rule.IsDisabled,
+                        isSwipe: rule.IsSwipe,
+                        swipeDirection: rule.SwipeDirection,
+                        swipeSpeedPxPerSec: rule.SwipeSpeed,
+                        swipeDurationMs: rule.SwipeDurationMs,
+                        swipeFromTargetCenter: rule.SwipeFromTarget));
                 else
                     missing.Add(rule.TargetId);
             }

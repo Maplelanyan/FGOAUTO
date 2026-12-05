@@ -14,6 +14,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 {
     private const double DefaultMatchThreshold = ImageClickRule.DefaultThreshold;
     private const int DelayedRuleModeIndex = 4;
+    private const int SwipeRuleModeIndex = 5;
     private const int MaxButtonClickAttempts = 3;
     private const int MaxCaptureReconnects = 2;
     private static readonly TimeSpan RuleTriggerDelay = TimeSpan.FromSeconds(2);
@@ -93,7 +94,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     public ObservableCollection<ImageMatchTarget> ImageTargets { get; } = [];
     public ObservableCollection<string> Logs { get; } = [];
     public IReadOnlyList<string> RuleModeNames { get; } =
-        ["普通单点（唯一匹配）", "列表目标（选最上方）", "普通指令卡（随机补齐）", "宝具卡（优先选择）", "2 秒后触发"];
+        ["普通单点（唯一匹配）", "列表目标（选最上方）", "普通指令卡（随机补齐）", "宝具卡（优先选择）", "2 秒后触发", "拖动屏幕（上 / 下 / 左 / 右）"];
     public string RulesPath => _rulesPath;
 
     public MainViewModel() : this(Path.Combine(
@@ -404,13 +405,36 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             UpdatePreview(bytes);
             var rule = ruleOverride ?? ClickRules.FirstOrDefault(item => item.Target.Id.Equals(target.Id, StringComparison.OrdinalIgnoreCase));
             var threshold = rule?.Threshold ?? DefaultMatchThreshold;
-            var isNoblePhantasm = rule?.IsNoblePhantasm ?? ImageClickRule.IsNoblePhantasmName(target.Name);
-            var isCard = isNoblePhantasm || (rule?.IsCommandCard ?? ImageClickRule.IsCommandCardName(target.Name));
-            var preferTopmost = !isCard && (rule?.PreferTopmostMatch ?? ImageClickRule.IsSupportName(target.Name));
-            var evaluation = (await Task.Run(() => _imageMatcher.FindAll(bytes,
-                [new ImageMatchQuery(target.Id, target.ImagePath, threshold, isCard, preferTopmost, isNoblePhantasm)])))[0];
+            var isSwipe = rule?.IsSwipe ?? false;
+            var isNoblePhantasm = !isSwipe && (rule?.IsNoblePhantasm ?? ImageClickRule.IsNoblePhantasmName(target.Name));
+            var isCard = !isSwipe && (isNoblePhantasm || (rule?.IsCommandCard ?? ImageClickRule.IsCommandCardName(target.Name)));
+            var preferTopmost = !isSwipe && !isCard && (rule?.PreferTopmostMatch ?? ImageClickRule.IsSupportName(target.Name));
+            var (evaluation, frameWidth, frameHeight) = await Task.Run(() =>
+            {
+                var evals = _imageMatcher.FindAll(bytes,
+                    [new ImageMatchQuery(target.Id, target.ImagePath, threshold, isCard, preferTopmost, isNoblePhantasm)],
+                    out var width, out var height);
+                return (evals[0], width, height);
+            });
             var overlays = new List<PreviewMatchOverlay>();
-            if (isCard)
+            if (isSwipe)
+            {
+                if (evaluation.IsAmbiguous)
+                    StatusText = $"“{target.Name}”匹配到多个相似位置（最高 {evaluation.BestScore:P1}），拖动触发要求目标唯一。";
+                else if (evaluation.Hit is { } hit && rule is not null)
+                {
+                    var (x1, y1, x2, y2) = rule.ComputeSwipeCoordinates(hit, frameWidth, frameHeight);
+                    var dirLabel = ImageClickRule.GetSwipeDirectionLabel(rule.SwipeDirection);
+                    var dist = (int)Math.Round(double.Hypot(x2 - x1, y2 - y1));
+                    var swipeVec = new PreviewSwipeVector(x1, y1, x2, y2, $"{dirLabel}拖动 · {dist}px · {rule.SwipeDurationMs}ms");
+                    overlays.Add(new PreviewMatchOverlay(hit.Left, hit.Top, hit.Width, hit.Height,
+                        $"{target.Name} · {hit.Score:P1}", true, false, swipeVec));
+                    StatusText = $"匹配成功（{hit.Score:P1}）：将从 ({x1}, {y1}) {dirLabel}拖动至 ({x2}, {y2})（约 {dist}px，{rule.SwipeSpeedPxPerSec}px/s，{rule.SwipeDurationMs}ms）。测试不会滑动。";
+                }
+                else
+                    StatusText = $"当前画面没有匹配“{target.Name}”（最高 {evaluation.BestScore:P1}，阈值 {threshold:P0}）。";
+            }
+            else if (isCard)
             {
                 var hits = evaluation.MultipleHits ?? [];
                 for (var i = 0; i < hits.Count; i++)
@@ -737,10 +761,11 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             var evaluationById = evaluations.ToDictionary(result => result.Id, StringComparer.OrdinalIgnoreCase);
             var observedAt = Stopwatch.GetTimestamp();
             var visibleButtons = new List<(ImageClickRule Rule, ImageMatchHit Hit, bool CanRetry)>();
+            var visibleSwipes = new List<(ImageClickRule Rule, ImageMatchHit Hit)>();
             ImageClickRule? waitingRule = null;
             ImageClickRule? waitingForResponse = null;
             // Keep ordinary-button visibility up to date even when this frame is handled by the card batch.
-            foreach (var rule in rules.Where(rule => !rule.IsCardRule))
+            foreach (var rule in rules.Where(rule => !rule.IsCardRule && !rule.IsSwipe))
             {
                 evaluationById.TryGetValue(rule.Target.Id, out var evaluation);
                 if (evaluation is { IsAmbiguous: true })
@@ -793,6 +818,22 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                     }
                 }
                 visibleButtons.Add((rule, hit, canRetry));
+            }
+            foreach (var rule in rules.Where(rule => rule.IsSwipe))
+            {
+                evaluationById.TryGetValue(rule.Target.Id, out var evaluation);
+                if (evaluation is { IsAmbiguous: true })
+                {
+                    if (ambiguityReported.Add(rule.Target.Id))
+                        AddLog($"拖动规则“{rule.Target.Name}”命中多个相似位置（最高 {evaluation.BestScore:P1}），当前要求唯一，因此未滑动。");
+                }
+                else
+                    ambiguityReported.Remove(rule.Target.Id);
+
+                if (evaluation is { IsAmbiguous: false, Hit: { } swipeHit })
+                    visibleSwipes.Add((rule, swipeHit));
+                else
+                    rule.WasVisible = false;
             }
             if (reachedButtonLimit is not null && !pendingClicks.ContainsKey(reachedButtonLimit))
             {
@@ -940,6 +981,63 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                         ? $"同时命中多条规则，已点击匹配度最高的“{match.Rule.Target.Name}”（{match.Hit.Score:P1}）；本轮 {cycleTimer.Elapsed.TotalSeconds:F1} 秒。"
                         : $"命中“{match.Rule.Target.Name}”（{match.Hit.Score:P1}），{action}；本轮 {cycleTimer.Elapsed.TotalSeconds:F1} 秒。";
                 AddLog($"{StatusText} {match.Rule.TriggerCountDisplay}；{_adb.CaptureMode} {captureTimer.Elapsed.TotalSeconds:F2}s，匹配 {matchTimer.Elapsed.TotalSeconds:F2}s，点击 {clickTimer.Elapsed.TotalSeconds:F2}s；坐标 ({match.Hit.CenterX}, {match.Hit.CenterY})。");
+            }
+            else if (reachedButtonLimit is null && visibleSwipes.Count > 0)
+            {
+                var readySwipes = visibleSwipes
+                    .Where(candidate => (now - candidate.Rule.LastTriggeredUtc).TotalMilliseconds >= 900)
+                    .OrderByDescending(candidate => candidate.Hit.Score)
+                    .ToArray();
+                if (readySwipes.Length > 0)
+                {
+                    var swipeMatch = readySwipes[0];
+                    var dirLabel = ImageClickRule.GetSwipeDirectionLabel(swipeMatch.Rule.SwipeDirection);
+                    SetActionStage($"{dirLabel}拖动“{swipeMatch.Rule.Target.Name}”");
+                    GuardedClickResult? check = null;
+                    try
+                    {
+                        check = await _adb.TryTapFrameAsync(AdbPath, device.Serial, frame, swipeMatch.Hit, cancellationToken, checkOnly: true);
+                    }
+                    catch (Exception exception) when (IsCaptureConnectionFailure(exception))
+                    {
+                        StatusText = $"拖动前画面复核中断，将重新识别。{exception.Message}";
+                        AddLog(StatusText);
+                        continue;
+                    }
+                    if (check is not { Clicked: true })
+                    {
+                        StatusText = $"画面已变化，已取消“{swipeMatch.Rule.Target.Name}”拖动并重新识别（{check?.Reason}）。";
+                        ReportRunObservation(StatusText);
+                        continue;
+                    }
+                    var (x1, y1, x2, y2) = swipeMatch.Rule.ComputeSwipeCoordinates(swipeMatch.Hit, frameWidth, frameHeight);
+                    try
+                    {
+                        await _adb.SwipeAsync(AdbPath, device.Serial, x1, y1, x2, y2, swipeMatch.Rule.SwipeDurationMs, cancellationToken);
+                    }
+                    catch (Exception exception) when (IsCaptureConnectionFailure(exception))
+                    {
+                        StatusText = $"拖动命令执行失败，将重试识别。{exception.Message}";
+                        AddLog(StatusText);
+                        continue;
+                    }
+                    clickTimer.Stop();
+                    var reachedSwipeLimit = swipeMatch.Rule.RegisterSuccessfulTrigger();
+                    cycleTimer.Stop();
+                    StatusText = $"命中“{swipeMatch.Rule.Target.Name}”（{swipeMatch.Hit.Score:P1}），已{dirLabel}拖动 ({x1},{y1})→({x2},{y2})；本轮 {cycleTimer.Elapsed.TotalSeconds:F1} 秒。";
+                    AddLog($"{StatusText} {swipeMatch.Rule.TriggerCountDisplay}；速度 {swipeMatch.Rule.SwipeSpeedPxPerSec}px/s，时长 {swipeMatch.Rule.SwipeDurationMs}ms。");
+                    if (reachedSwipeLimit)
+                    {
+                        StopAtTriggerLimit(swipeMatch.Rule);
+                        return;
+                    }
+                }
+                else
+                {
+                    cycleTimer.Stop();
+                    StatusText = $"已命中拖动规则“{visibleSwipes[0].Rule.Target.Name}”，等待滑动冷却结束。";
+                    ReportRunObservation(StatusText);
+                }
             }
             else
             {
@@ -1163,8 +1261,13 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             SelectedRuleTriggerLimit = newValue?.MaxTriggerCount?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
             SelectedRuleIsEnabled = newValue?.IsEnabled ?? true;
             SelectedRuleTargetName = newValue?.Target.Name ?? string.Empty;
+            SelectedSwipeDirection = newValue?.SwipeDirection ?? SwipeDirection.Up;
+            SelectedSwipeSpeed = (newValue?.SwipeSpeedPxPerSec ?? ImageClickRule.DefaultSwipeSpeedPxPerSec).ToString(CultureInfo.InvariantCulture);
+            SelectedSwipeDurationMs = (newValue?.SwipeDurationMs ?? ImageClickRule.DefaultSwipeDurationMs).ToString(CultureInfo.InvariantCulture);
+            SelectedSwipeOriginIndex = newValue?.SwipeFromTargetCenter == true ? 1 : 0;
             SelectedRuleModeIndex = newValue switch
             {
+                { IsSwipe: true } => SwipeRuleModeIndex,
                 { DelayTrigger: true } => DelayedRuleModeIndex,
                 { IsNoblePhantasm: true } => 3,
                 { IsCommandCard: true } => 2,

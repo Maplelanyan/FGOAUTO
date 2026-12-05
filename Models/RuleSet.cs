@@ -28,5 +28,6 @@ public sealed class RuleSet : ObservableObject
 
     public RuleSet Duplicate(string name) => new(Guid.NewGuid().ToString("N"), name,
         Rules.Select(rule => new ImageClickRule(rule.Target, rule.Threshold, rule.MaxTriggerCount,
-            rule.IsCommandCard, rule.PreferTopmostMatch, rule.IsNoblePhantasm, rule.DelayTrigger, rule.IsEnabled)));
+            rule.IsCommandCard, rule.PreferTopmostMatch, rule.IsNoblePhantasm, rule.DelayTrigger, rule.IsEnabled,
+            rule.IsSwipe, rule.SwipeDirection, rule.SwipeSpeedPxPerSec, rule.SwipeDurationMs, rule.SwipeFromTargetCenter)));
 }
