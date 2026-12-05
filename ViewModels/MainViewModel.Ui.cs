@@ -121,6 +121,13 @@ public partial class MainViewModel
     public string ThemeTooltip => IsDarkTheme ? "切换浅色外观" : "切换深色外观";
     public string ActiveRuleSetSummary => SelectedRuleSet is { } set ? $"{set.Name} · {set.Rules.Count} 条规则" : "未选择套装";
     public string DeleteRuleSetConfirmText => SelectedRuleSet is { } set ? $"确定删除套装“{set.Name}”？" : "确定删除当前套装？";
+    public string AppVersionText { get; } = FormatAppVersion();
+
+    private static string FormatAppVersion()
+    {
+        var version = typeof(MainViewModel).Assembly.GetName().Version;
+        return version is null ? "v2.0.0" : $"v{version.Major}.{version.Minor}.{version.Build}";
+    }
 
     private string UiSettingsPath => Path.Combine(_localDirectory, "ui-settings.json");
 

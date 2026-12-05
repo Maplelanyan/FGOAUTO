@@ -164,6 +164,10 @@
                                                     Command="{Binding OpenLogsFolderCommand}"
                                                     Content="打开运行日志文件夹" />
                                             <TextBlock Text="{Binding RulesPath}" Classes="caption" TextWrapping="Wrap" Margin="2,2,0,0" />
+                                            <TextBlock Classes="caption" HorizontalAlignment="Right" Margin="0,2,0,0">
+                                                <Run Text="FGO Auto " />
+                                                <Run Text="{Binding AppVersionText}" />
+                                            </TextBlock>
                                         </StackPanel>
                                     </StackPanel>
                                 </Border>
