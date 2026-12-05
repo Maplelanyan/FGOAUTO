@@ -4,10 +4,38 @@ using System.Collections.Concurrent;
 
 namespace FgoAuto.Services;
 
-public sealed class ImageMatchService
+public sealed class ImageMatchService : IDisposable
 {
     private readonly ConcurrentDictionary<string, Lazy<Mat>> _templateCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, Lazy<Mat>> _scaledTemplateCache = new(StringComparer.OrdinalIgnoreCase);
+
+    public void InvalidateTemplate(string imagePath)
+    {
+        var fullPath = Path.GetFullPath(imagePath);
+        if (_templateCache.TryRemove(fullPath, out var original) && original.IsValueCreated)
+            original.Value.Dispose();
+        var prefix = fullPath + "|";
+        foreach (var key in _scaledTemplateCache.Keys)
+        {
+            if (key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+                && _scaledTemplateCache.TryRemove(key, out var scaled) && scaled.IsValueCreated)
+                scaled.Value.Dispose();
+        }
+    }
+
+    public void Dispose()
+    {
+        foreach (var key in _templateCache.Keys)
+        {
+            if (_templateCache.TryRemove(key, out var entry) && entry.IsValueCreated)
+                entry.Value.Dispose();
+        }
+        foreach (var key in _scaledTemplateCache.Keys)
+        {
+            if (_scaledTemplateCache.TryRemove(key, out var entry) && entry.IsValueCreated)
+                entry.Value.Dispose();
+        }
+    }
 
     public (int Width, int Height) GetImageSize(string imagePath)
     {
@@ -66,7 +94,7 @@ public sealed class ImageMatchService
             Cv2.Resize(sourceGray, quarterSourceGray, new Size(Math.Max(1, sourceGray.Width / 4), Math.Max(1, sourceGray.Height / 4)), 0, 0, InterpolationFlags.Area);
         var results = new ImageMatchEvaluation[queries.Count];
         // Each worker only reads the frame and cached templates, and owns its score matrices.
-        Parallel.For(0, queries.Count, new ParallelOptions { MaxDegreeOfParallelism = Math.Min(2, Environment.ProcessorCount) }, index =>
+        Parallel.For(0, queries.Count, new ParallelOptions { MaxDegreeOfParallelism = Math.Min(4, Environment.ProcessorCount) }, index =>
         {
             var result = EvaluateQuery(sourceGray, coarseSourceGray, quarterSourceGray, queries[index], scale);
             results[index] = scale.IsNativeSize ? result : result with

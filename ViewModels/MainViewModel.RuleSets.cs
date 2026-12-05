@@ -22,7 +22,11 @@ public partial class MainViewModel
             if (IsRunning || value is null || !RuleSets.Contains(value) || !SetProperty(ref _selectedRuleSet, value))
                 return;
             SelectedRuleSetName = value.Name;
+            IsRenamingRuleSet = false;
             OnPropertyChanged(nameof(ClickRules));
+            OnPropertyChanged(nameof(HasClickRules));
+            OnPropertyChanged(nameof(ActiveRuleSetSummary));
+            OnPropertyChanged(nameof(AutomationStateText));
             SelectedClickRule = value.Rules.FirstOrDefault();
             StatusText = $"已切换到套装“{value.Name}”（{value.Rules.Count} 条规则）。";
         }
@@ -39,7 +43,8 @@ public partial class MainViewModel
         var set = new RuleSet(Guid.NewGuid().ToString("N"), GetUniqueRuleSetName("新套装"));
         RuleSets.Add(set);
         SelectedRuleSet = set;
-        StatusText = $"已新建“{set.Name}”。从图片目标库添加需要的规则，完成后保存全部套装。";
+        MarkUnsavedChanges();
+        StatusText = $"已新建“{set.Name}”。从图片目标库添加需要的规则，完成后保存。";
     }
 
     [RelayCommand]
@@ -50,6 +55,7 @@ public partial class MainViewModel
         var copy = current.Duplicate(GetUniqueRuleSetName(current.Name + " 副本"));
         RuleSets.Add(copy);
         SelectedRuleSet = copy;
+        MarkUnsavedChanges();
         StatusText = $"已复制为“{copy.Name}”，可以单独修改或移除其中的规则。";
     }
 
@@ -71,6 +77,8 @@ public partial class MainViewModel
         }
         current.Rename(name);
         SelectedRuleSetName = current.Name;
+        IsRenamingRuleSet = false;
+        MarkUnsavedChanges();
         StatusText = $"套装已改名为“{name}”。";
     }
 
@@ -87,6 +95,7 @@ public partial class MainViewModel
         var index = RuleSets.IndexOf(current);
         RuleSets.Remove(current);
         SelectedRuleSet = RuleSets[Math.Min(index, RuleSets.Count - 1)];
+        MarkUnsavedChanges();
         StatusText = $"已删除套装“{current.Name}”。图片目标库中的素材仍可使用。";
     }
 
@@ -113,7 +122,8 @@ public partial class MainViewModel
             {
                 if (targets.TryGetValue(rule.TargetId, out var target))
                     rules.Add(new ImageClickRule(target, rule.Threshold, rule.MaxTriggerCount,
-                        rule.IsCommandCard, rule.PreferTopmostMatch, rule.IsNoblePhantasm, rule.DelayTrigger));
+                        rule.IsCommandCard, rule.PreferTopmostMatch, rule.IsNoblePhantasm, rule.DelayTrigger,
+                        isEnabled: !rule.IsDisabled));
                 else
                     missing.Add(rule.TargetId);
             }
@@ -123,6 +133,8 @@ public partial class MainViewModel
         foreach (var set in loaded)
             RuleSets.Add(set);
         SelectedRuleSet = RuleSets.First(set => set.Id.Equals(library.SelectedRuleSetId, StringComparison.OrdinalIgnoreCase));
+        HasUnsavedChanges = false;
+        NotifyCollectionEmptyStates();
         if (missing.Count > 0)
             AddLog($"有 {missing.Count} 个图片目标文件缺失，相关规则未载入：{string.Join("、", missing)}。");
     }

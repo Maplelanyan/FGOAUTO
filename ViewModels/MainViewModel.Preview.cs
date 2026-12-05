@@ -25,7 +25,7 @@ public partial class MainViewModel
     private int _previewDispatchPending;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(DisplayedPreviewImage))]
+    [NotifyPropertyChangedFor(nameof(DisplayedPreviewImage), nameof(HasPreviewImage))]
     public partial WriteableBitmap? LivePreviewImage { get; set; }
 
     [ObservableProperty]
@@ -35,11 +35,19 @@ public partial class MainViewModel
     [NotifyPropertyChangedFor(nameof(PreviewStatusText))]
     public partial string LivePreviewStatus { get; set; } = "选择设备后自动开启实时预览";
 
-    public Bitmap? DisplayedPreviewImage => IsSelectingTemplate ? PreviewImage : LivePreviewImage ?? PreviewImage;
-    public string PreviewStatusText => IsSelectingTemplate ? "画面已固定，框选使用原始分辨率；完成后恢复实时预览" : LivePreviewStatus;
+    public Bitmap? DisplayedPreviewImage => IsPreviewFrozen ? PreviewImage : LivePreviewImage ?? PreviewImage;
+    public string PreviewStatusText => IsSelectingTemplate
+        ? "框选模式 · 原始分辨率（在画面上拖动框选目标）"
+        : HasPendingSelection
+            ? "画面已定格 · 请在下方为选区命名并保存"
+            : HasMatchOverlay
+                ? "测试匹配标注 · 点击画面任意处或下方按钮恢复实时预览"
+                : LivePreviewStatus;
 
     partial void OnSelectedDeviceChanged(AdbDevice? value)
     {
+        OnPropertyChanged(nameof(IsDeviceReady));
+        OnPropertyChanged(nameof(AutomationStateText));
         if (_livePreviewEnabled) _ = RestartVideoPreviewAsync();
     }
 
@@ -127,7 +135,7 @@ public partial class MainViewModel
             AddLog($"实时视频已断开：{error.Message}");
             return;
         }
-        if (IsSelectingTemplate) return;
+        if (IsPreviewFrozen) return;
         using var frame = stream.TakeLatestFrame();
         if (frame is not null)
         {

@@ -4,6 +4,7 @@ using System.Globalization;
 using Avalonia.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using FgoAuto.Controls;
 using FgoAuto.Models;
 using FgoAuto.Services;
 
@@ -44,16 +45,18 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     public partial AdbDevice? SelectedDevice { get; set; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(DisplayedPreviewImage))]
+    [NotifyPropertyChangedFor(nameof(DisplayedPreviewImage), nameof(HasPreviewImage))]
     public partial Bitmap? PreviewImage { get; set; }
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSelectedImageTarget))]
     public partial ImageMatchTarget? SelectedImageTarget { get; set; }
 
     [ObservableProperty]
     public partial string SelectedImageTargetName { get; set; } = string.Empty;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSelectedClickRule))]
     public partial ImageClickRule? SelectedClickRule { get; set; }
 
     [ObservableProperty]
@@ -66,7 +69,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     public partial int SelectedRuleModeIndex { get; set; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(DisplayedPreviewImage), nameof(PreviewStatusText))]
+    [NotifyPropertyChangedFor(nameof(DisplayedPreviewImage), nameof(PreviewStatusText), nameof(IsPreviewFrozen), nameof(HasPreviewImage))]
     public partial bool IsSelectingTemplate { get; set; }
 
     [ObservableProperty]
@@ -77,8 +80,12 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     [NotifyPropertyChangedFor(nameof(AutomationStateText))]
     public partial string RunStageText { get; set; } = "准备开始";
 
-    public string AutomationStateText => IsRunning ? $"执行“{SelectedRuleSet?.Name}” · {RunStageText}" : "尚未开始识别 · 点击“开始执行”运行套装";
-    public string StartRunButtonText => IsRunning ? "识别执行中…" : "开始执行";
+    public string AutomationStateText => IsRunning
+        ? $"{SelectedRuleSet?.Name} · {RunStageText}"
+        : IsDeviceReady
+            ? $"就绪 · {SelectedRuleSet?.Name ?? "默认套装"}"
+            : "等待连接设备";
+    public string StartRunButtonText => IsRunning ? "停止执行" : "开始执行";
     public string RunLogPath => _runLog.FilePath;
 
     public ObservableCollection<AdbDevice> Devices { get; } = [];
@@ -99,6 +106,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         _legacyRulesPath = Path.Combine(_localDirectory, "click-rules.txt");
         _runLog = new RunLogWriter(_localDirectory);
         AdbPath = AdbService.FindAdbPath() ?? string.Empty;
+        LoadUiSettings();
         LoadImageTargets();
         LoadRuleSetsFromDisk();
         AddLog(AdbPath.Length == 0
@@ -195,11 +203,14 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
         try
         {
+            ClearMatchOverlay();
+            _pendingSelection = null;
+            HasPendingSelection = false;
             var bytes = await _adb.CaptureScreenshotAsync(AdbPath, device.Serial);
             UpdatePreview(bytes);
             IsSelectingTemplate = true;
-            TemplateSelectionHint = "在右侧截图上按住鼠标拖出目标区域，边框会显示实际选区。";
-            StatusText = "请在截图中框选图片目标。";
+            TemplateSelectionHint = "在预览图上按住鼠标拖出目标区域，松开后可直接命名并加入套装。";
+            StatusText = "请在预览画面中拖动框选图片目标。";
         }
         catch (Exception exception)
         {
@@ -211,14 +222,18 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     private void CancelTemplateSelection()
     {
+        _pendingSelection = null;
+        HasPendingSelection = false;
+        PendingTargetName = string.Empty;
+        PendingSelectionSummary = string.Empty;
         IsSelectingTemplate = false;
-        TemplateSelectionHint = "读取截图后，框选按钮、图标或其周围的独特边缘。";
+        TemplateSelectionHint = "点“框选目标”后，在预览画面上拖出按钮或图标。";
         StatusText = "已取消框选。";
     }
 
     public void UpdateTemplateSelectionHint(int left, int top, int width, int height)
     {
-        TemplateSelectionHint = $"选区：({left}, {top}) · {width} × {height} 像素";
+        TemplateSelectionHint = $"选区：({left}, {top}) · {width} × {height} px";
     }
 
     public void CreateTemplateFromSelection(int left, int top, int width, int height)
@@ -226,37 +241,21 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         if (!IsSelectingTemplate || _latestScreenshot is null)
             return;
 
-        IsSelectingTemplate = false;
         if (width < 12 || height < 12)
         {
-            StatusText = "选区太小。请重新框选，至少 12 × 12 像素。";
+            IsSelectingTemplate = false;
+            StatusText = "选区太小，请重新框选至少 12 × 12 像素的区域。";
             TemplateSelectionHint = StatusText;
             return;
         }
 
-        try
-        {
-            var nextIndex = ImageTargets
-                .Select(target => int.TryParse(target.Id.AsSpan("target_".Length), out var index) ? index : 0)
-                .DefaultIfEmpty(0)
-                .Max() + 1;
-            var id = $"target_{nextIndex:D3}";
-            var path = Path.Combine(_templateDirectory, $"{id}.png");
-            _imageMatcher.SaveTemplate(_latestScreenshot, left, top, width, height, path);
-            var target = new ImageMatchTarget(id, path, width, height, new Bitmap(path));
-            File.WriteAllText(GetTargetNamePath(path), target.Name);
-            ImageTargets.Add(target);
-            SelectedImageTarget = target;
-            TemplateSelectionHint = $"已保存 {target.Display}。建议目标位于选区中间。";
-            StatusText = $"已创建图片目标：{target.Display}";
-            AddLog(StatusText);
-        }
-        catch (Exception exception)
-        {
-            StatusText = exception.Message;
-            TemplateSelectionHint = StatusText;
-            AddLog(exception.Message);
-        }
+        _pendingSelection = (left, top, width, height);
+        IsSelectingTemplate = false;
+        HasPendingSelection = true;
+        PendingTargetName = string.Empty;
+        PendingSelectionSummary = $"({left}, {top}) · {width} × {height} px";
+        TemplateSelectionHint = $"已框选 {width} × {height} px，请命名并选择保存方式。";
+        StatusText = "已框选区域：输入名称后可一键加入当前套装，或仅存入目标库。";
     }
 
     [RelayCommand]
@@ -272,13 +271,19 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             StatusText = "先选择一个图片目标。";
             return;
         }
+        RenameImageTargetCore(target, SelectedImageTargetName);
+    }
 
-        var name = SelectedImageTargetName.Trim();
+    private void RenameImageTargetCore(ImageMatchTarget target, string rawName)
+    {
+        var name = rawName.Trim();
         if (name.Length is < 1 or > 40)
         {
             StatusText = "名称长度需为 1 到 40 个字符。";
             return;
         }
+        if (string.Equals(target.Name, name, StringComparison.Ordinal))
+            return;
 
         try
         {
@@ -287,8 +292,11 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             var index = ImageTargets.IndexOf(target);
             if (index >= 0)
                 ImageTargets[index] = replacement;
-            SelectedImageTarget = replacement;
+            if (ReferenceEquals(SelectedImageTarget, target))
+                SelectedImageTarget = replacement;
             ReplaceRuleTarget(replacement);
+            if (SelectedClickRule?.Target.Id.Equals(replacement.Id, StringComparison.OrdinalIgnoreCase) == true)
+                SelectedRuleTargetName = replacement.Name;
             StatusText = $"图片目标已改名为“{name}”。";
         }
         catch (Exception exception)
@@ -314,6 +322,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
         try
         {
+            _imageMatcher.InvalidateTemplate(target.ImagePath);
             File.Delete(target.ImagePath);
             File.Delete(GetTargetNamePath(target.ImagePath));
             foreach (var set in RuleSets)
@@ -323,6 +332,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             target.Thumbnail.Dispose();
             SelectedImageTarget = ImageTargets.FirstOrDefault();
             SelectedClickRule = ClickRules.FirstOrDefault();
+            MarkUnsavedChanges();
+            NotifyCollectionEmptyStates();
             StatusText = $"已删除图片目标“{target.Name}”及全部套装中引用它的规则。";
             AddLog(StatusText);
         }
@@ -336,30 +347,75 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     private async Task TestSelectedImageMatchAsync()
     {
-        if (!TryGetSelectedImageTarget(out var target) || !TryGetReadyDevice(out var device))
+        if (!TryGetSelectedImageTarget(out var target))
+            return;
+        await TestImageTargetMatchCoreAsync(target);
+    }
+
+    private async Task TestImageTargetMatchCoreAsync(ImageMatchTarget target, ImageClickRule? ruleOverride = null)
+    {
+        if (!TryGetReadyDevice(out var device))
             return;
 
         try
         {
             var bytes = await _adb.CaptureScreenshotAsync(AdbPath, device.Serial);
             UpdatePreview(bytes);
-            var rule = ClickRules.FirstOrDefault(item => item.Target.Id.Equals(target.Id, StringComparison.OrdinalIgnoreCase));
+            var rule = ruleOverride ?? ClickRules.FirstOrDefault(item => item.Target.Id.Equals(target.Id, StringComparison.OrdinalIgnoreCase));
             var threshold = rule?.Threshold ?? DefaultMatchThreshold;
             var isNoblePhantasm = rule?.IsNoblePhantasm ?? ImageClickRule.IsNoblePhantasmName(target.Name);
             var isCard = isNoblePhantasm || (rule?.IsCommandCard ?? ImageClickRule.IsCommandCardName(target.Name));
             var preferTopmost = !isCard && (rule?.PreferTopmostMatch ?? ImageClickRule.IsSupportName(target.Name));
             var evaluation = (await Task.Run(() => _imageMatcher.FindAll(bytes,
                 [new ImageMatchQuery(target.Id, target.ImagePath, threshold, isCard, preferTopmost, isNoblePhantasm)])))[0];
+            var overlays = new List<PreviewMatchOverlay>();
             if (isCard)
-                StatusText = $"{(isNoblePhantasm ? "宝具" : "普通指令卡")}“{target.Name}”匹配到 {evaluation.MultipleHits?.Count ?? 0} 个位置（阈值 {threshold:P0}）；优先选宝具，普通卡补齐三张。测试不会点击。";
+            {
+                var hits = evaluation.MultipleHits ?? [];
+                for (var i = 0; i < hits.Count; i++)
+                {
+                    var h = hits[i];
+                    var prefix = isNoblePhantasm ? $"宝具#{i + 1}" : $"卡#{i + 1}";
+                    overlays.Add(new PreviewMatchOverlay(h.Left, h.Top, h.Width, h.Height, $"{prefix} · {h.Score:P1}", i == 0));
+                }
+                StatusText = $"{(isNoblePhantasm ? "宝具" : "普通指令卡")}“{target.Name}”匹配到 {hits.Count} 个位置（阈值 {threshold:P0}）；优先选宝具，普通卡补齐三张。测试不会点击。";
+            }
             else if (preferTopmost && evaluation.Hit is { } listHit)
-                StatusText = $"“{target.Name}”匹配到 {evaluation.MultipleHits?.Count ?? 1} 处，将点击最上方匹配项 ({listHit.CenterX}, {listHit.CenterY})，匹配度 {listHit.Score:P1}。测试不会点击。";
+            {
+                var hits = evaluation.MultipleHits ?? [listHit];
+                for (var i = 0; i < hits.Count; i++)
+                {
+                    var h = hits[i];
+                    var isTop = i == 0;
+                    overlays.Add(new PreviewMatchOverlay(h.Left, h.Top, h.Width, h.Height,
+                        isTop ? $"点击首项 · {h.Score:P1}" : $"#{i + 1} · {h.Score:P1}", isTop));
+                }
+                StatusText = $"“{target.Name}”匹配到 {hits.Count} 处，将点击最上方匹配项 ({listHit.CenterX}, {listHit.CenterY})，匹配度 {listHit.Score:P1}。测试不会点击。";
+            }
             else if (evaluation.IsAmbiguous)
-                StatusText = $"“{target.Name}”匹配到多个相似位置；列表目标可启用“多处命中选最上方”，指令卡请启用指令卡模式。";
+            {
+                StatusText = $"“{target.Name}”匹配到多个相似位置（最高 {evaluation.BestScore:P1}）；列表目标可启用“多处命中选最上方”，指令卡请启用指令卡模式。";
+            }
+            else if (evaluation.Hit is { } hit)
+            {
+                overlays.Add(new PreviewMatchOverlay(hit.Left, hit.Top, hit.Width, hit.Height,
+                    $"{target.Name} · {hit.Score:P1}", true));
+                StatusText = $"匹配成功：{hit.Score:P1}，中心点 ({hit.CenterX}, {hit.CenterY})。测试不会点击。";
+            }
             else
-                StatusText = evaluation.Hit is not { } hit
-                    ? $"当前画面没有匹配“{target.Name}”（最高 {evaluation.BestScore:P1}，阈值 {threshold:P0}）。"
-                    : $"匹配成功：{hit.Score:P1}，中心点 ({hit.CenterX}, {hit.CenterY})。测试不会点击。";
+            {
+                StatusText = $"当前画面没有匹配“{target.Name}”（最高 {evaluation.BestScore:P1}，阈值 {threshold:P0}）。";
+            }
+
+            if (overlays.Count > 0)
+            {
+                PreviewMatchOverlays = overlays;
+                MatchOverlaySummary = StatusText;
+            }
+            else
+            {
+                ClearMatchOverlay();
+            }
             AddLog(StatusText);
         }
         catch (Exception exception)
@@ -389,20 +445,22 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         {
             if (asNoblePhantasm)
             {
-                var converted = existing.WithSettings(existing.Threshold, existing.MaxTriggerCount, false, false, true, delayTrigger: false);
-                ClickRules[ClickRules.IndexOf(existing)] = converted;
-                SelectedClickRule = converted;
+                existing.UpdateSettings(existing.Threshold, existing.MaxTriggerCount, false, false, true, delayTrigger: false);
+                SelectedClickRule = existing;
+                OnSelectedClickRuleChanged(existing, existing);
+                MarkUnsavedChanges();
                 StatusText = $"“{target.Name}”已设为宝具卡，选卡时优先点击。";
                 return;
             }
-            StatusText = $"“{target.Name}”已经是一条自动点击规则。";
+            StatusText = $"“{target.Name}”已经在当前套装中。";
             return;
         }
 
         var rule = new ImageClickRule(target, DefaultMatchThreshold, isNoblePhantasm: asNoblePhantasm ? true : null);
         ClickRules.Add(rule);
         SelectedClickRule = rule;
-        SelectedRuleThreshold = DefaultMatchThreshold.ToString("0.00", CultureInfo.InvariantCulture);
+        MarkUnsavedChanges();
+        ActiveSidebarTab = 0;
         StatusText = $"已将“{target.Name}”添加到套装“{SelectedRuleSet?.Name}”。";
     }
 
@@ -418,6 +476,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             return;
         ClickRules.Remove(rule);
         SelectedClickRule = ClickRules.FirstOrDefault();
+        MarkUnsavedChanges();
         StatusText = $"已移除“{rule.Target.Name}”自动点击规则。";
     }
 
@@ -450,24 +509,22 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             return;
         }
 
-        var replacement = rule.WithSettings(threshold, triggerLimit,
+        rule.UpdateSettings(threshold, triggerLimit,
             isCommandCard: SelectedRuleModeIndex == 2,
             preferTopmostMatch: SelectedRuleModeIndex == 1,
             isNoblePhantasm: SelectedRuleModeIndex == 3,
             delayTrigger: SelectedRuleModeIndex == DelayedRuleModeIndex);
-        var index = ClickRules.IndexOf(rule);
-        ClickRules[index] = replacement;
-        SelectedClickRule = replacement;
+        MarkUnsavedChanges();
         StatusText = triggerLimit is { } limit
             ? $"已更新“{rule.Target.Name}”：阈值 {threshold:P0}，触发 {limit} 次后停止整个流程。"
             : $"已更新“{rule.Target.Name}”：阈值 {threshold:P0}，触发次数无限。";
-        if (replacement.IsNoblePhantasm)
+        if (rule.IsNoblePhantasm)
             StatusText += " 宝具模式：优先点击上方宝具，普通卡补齐三张。";
-        else if (replacement.IsCommandCard)
+        else if (rule.IsCommandCard)
             StatusText += " 普通指令卡模式：优先选宝具后，随机补齐三张。";
-        else if (replacement.PreferTopmostMatch)
+        else if (rule.PreferTopmostMatch)
             StatusText += " 多处匹配时只点击最上方一处。";
-        else if (replacement.DelayTrigger)
+        else if (rule.DelayTrigger)
             StatusText += " 目标持续唯一匹配满 2 秒后复核并点击。";
     }
 
@@ -480,6 +537,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         {
             var snapshot = RuleSetStorage.Snapshot(RuleSets, SelectedRuleSet.Id);
             await Task.Run(() => RuleSetStorage.Save(_rulesPath, snapshot));
+            HasUnsavedChanges = false;
             StatusText = $"已保存全部 {snapshot.RuleSets.Count} 套规则。";
             AddLog(StatusText);
         }
@@ -532,12 +590,24 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             StatusText = "先添加至少一条自动点击规则。";
             return;
         }
+        var activeRulesCount = runSet.Rules.Count(rule => rule.IsEnabled);
+        if (activeRulesCount == 0)
+        {
+            StatusText = "当前套装所有规则都已停用，请先启用至少一条规则。";
+            return;
+        }
+        ClearMatchOverlay();
+        if (IsPreviewFrozen)
+            CancelPendingSelection();
+        IsRenamingRuleSet = false;
+        FlushPendingSave();
 
         _runCancellation = new CancellationTokenSource();
         foreach (var rule in runSet.Rules)
             rule.ResetForRun();
+        RunStageText = $"监控中（{activeRulesCount} 条规则）";
         IsRunning = true;
-        StatusText = $"执行套装“{runSet.Name}”（{runSet.Rules.Count} 条规则）；从 0 开始计数，任一规则达限或按“停止”时结束。";
+        StatusText = $"执行套装“{runSet.Name}”（{activeRulesCount}/{runSet.Rules.Count} 条规则已启用）；从 0 开始计数，任一规则达限或按“停止”时结束。";
         AddLog(StatusText);
         AddLog($"执行设备：{device.Serial}；ADB：{AdbPath}；日志：{RunLogPath}");
         try
@@ -572,11 +642,18 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private async Task RunAutomaticClickLoopAsync(AdbDevice device, RuleSet runSet, CancellationToken cancellationToken)
     {
         var ambiguityReported = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var rules = runSet.Rules.ToArray();
+        var rules = runSet.Rules.Where(rule => rule.IsEnabled).ToArray();
         var commandCards = new CommandCardSession();
         var delayStartedAt = new Dictionary<ImageClickRule, long>();
         var pendingClicks = new Dictionary<ImageClickRule, PendingButtonClick>();
         ImageClickRule? reachedButtonLimit = null;
+        var stageHoldUntil = 0L;
+        var monitoringStage = $"监控中（{rules.Length} 条规则）";
+        void SetActionStage(string stage)
+        {
+            RunStageText = stage;
+            stageHoldUntil = Stopwatch.GetTimestamp() + (long)(Stopwatch.Frequency * 0.9);
+        }
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -585,7 +662,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 throw new OperationCanceledException(cancellationToken);
 
             var captureTimer = Stopwatch.StartNew();
-            RunStageText = "读取画面";
+            if (RunStageText != monitoringStage && Stopwatch.GetTimestamp() >= stageHoldUntil)
+                RunStageText = monitoringStage;
             var frame = await CaptureAutomationFrameAsync(device.Serial, cancellationToken);
             var bytes = frame.Image;
             captureTimer.Stop();
@@ -595,7 +673,6 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 .Select(rule => new ImageMatchQuery(rule.Target.Id, rule.Target.ImagePath, rule.Threshold, rule.IsCardRule, rule.PreferTopmostMatch, rule.IsNoblePhantasm))
                 .ToArray();
             var matchTimer = Stopwatch.StartNew();
-            RunStageText = $"识别 {rules.Length} 条规则";
             var (evaluations, frameWidth, frameHeight) = await Task.Run(() =>
             {
                 var matches = _imageMatcher.FindAll(bytes, queries, out var width, out var height);
@@ -689,7 +766,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             if (useOrdinaryButtons || reachedButtonLimit is not null) cardPlan = [];
             if (cardPlan.Count > 0)
             {
-                RunStageText = "选择指令卡";
+                SetActionStage("选择指令卡");
                 var clickFrame = frame;
                 var firstCard = true;
                 var skippedReason = string.Empty;
@@ -769,7 +846,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 }
 
                 delayStartedAt.Remove(match.Rule);
-                RunStageText = $"点击“{match.Rule.Target.Name}”";
+                SetActionStage($"点击“{match.Rule.Target.Name}”");
                 GuardedClickResult? guardedClick = null;
                 try
                 {
@@ -988,6 +1065,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         Logs.Insert(0, line);
         while (Logs.Count > 100)
             Logs.RemoveAt(Logs.Count - 1);
+        OnPropertyChanged(nameof(HasLogs));
     }
 
     private void ReportRunObservation(string message)
@@ -1008,8 +1086,13 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     public void Dispose()
     {
         _runCancellation?.Cancel();
+        FlushPendingSave();
+        SaveUiSettings();
+        _autoSaveCts?.Cancel();
+        _autoSaveCts?.Dispose();
         DisposePreview();
         _adb.Dispose();
+        _imageMatcher.Dispose();
         _runLog.Dispose();
     }
 
@@ -1020,16 +1103,27 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
     partial void OnSelectedClickRuleChanged(ImageClickRule? oldValue, ImageClickRule? newValue)
     {
-        SelectedRuleThreshold = newValue?.Threshold.ToString("0.00", CultureInfo.InvariantCulture)
-            ?? DefaultMatchThreshold.ToString("0.00", CultureInfo.InvariantCulture);
-        SelectedRuleTriggerLimit = newValue?.MaxTriggerCount?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
-        SelectedRuleModeIndex = newValue switch
+        _syncingRuleEditor = true;
+        try
         {
-            { DelayTrigger: true } => DelayedRuleModeIndex,
-            { IsNoblePhantasm: true } => 3,
-            { IsCommandCard: true } => 2,
-            { PreferTopmostMatch: true } => 1,
-            _ => 0
-        };
+            var threshold = newValue?.Threshold ?? DefaultMatchThreshold;
+            SelectedRuleThresholdValue = threshold;
+            SelectedRuleThreshold = threshold.ToString("0.00", CultureInfo.InvariantCulture);
+            SelectedRuleTriggerLimit = newValue?.MaxTriggerCount?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
+            SelectedRuleIsEnabled = newValue?.IsEnabled ?? true;
+            SelectedRuleTargetName = newValue?.Target.Name ?? string.Empty;
+            SelectedRuleModeIndex = newValue switch
+            {
+                { DelayTrigger: true } => DelayedRuleModeIndex,
+                { IsNoblePhantasm: true } => 3,
+                { IsCommandCard: true } => 2,
+                { PreferTopmostMatch: true } => 1,
+                _ => 0
+            };
+        }
+        finally
+        {
+            _syncingRuleEditor = false;
+        }
     }
 }

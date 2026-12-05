@@ -6,7 +6,8 @@ namespace FgoAuto.Services;
 
 public sealed record ClickRuleConfiguration(string TargetId, double Threshold, int? MaxTriggerCount,
     bool? IsCommandCard = null, bool? PreferTopmostMatch = null, bool? IsNoblePhantasm = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool DelayTrigger = false);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool DelayTrigger = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool IsDisabled = false);
 
 public static class ClickRuleStorage
 {

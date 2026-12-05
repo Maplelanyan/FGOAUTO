@@ -5,229 +5,808 @@
         xmlns:controls="using:FgoAuto.Controls"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-        mc:Ignorable="d" d:DesignWidth="1500" d:DesignHeight="900"
+        mc:Ignorable="d" d:DesignWidth="1280" d:DesignHeight="800"
         x:Class="FgoAuto.Views.MainWindow"
         x:DataType="vm:MainViewModel"
-        Title="FGO 自动点击"
+        Title="FGO AUTO"
         Icon="avares://FgoAuto/Assets/platform.ico"
-        Width="1500" Height="900" MinWidth="1280" MinHeight="760"
-        Background="#0B1220" Foreground="#E2E8F0">
+        Width="1280" Height="800" MinWidth="760" MinHeight="520"
+        WindowStartupLocation="CenterScreen">
 
-    <Window.Styles>
-        <Style Selector="Border.panel">
-            <Setter Property="Background" Value="#111B2D" />
-            <Setter Property="BorderBrush" Value="#24334A" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="14" />
-            <Setter Property="Padding" Value="14" />
-        </Style>
-        <Style Selector="TextBlock.muted">
-            <Setter Property="Foreground" Value="#94A3B8" />
-        </Style>
-        <Style Selector="Button.primary">
-            <Setter Property="Background" Value="#2563EB" />
-            <Setter Property="Foreground" Value="White" />
-            <Setter Property="Padding" Value="14,9" />
-        </Style>
-        <Style Selector="Button.secondary">
-            <Setter Property="Background" Value="#1E293B" />
-            <Setter Property="Foreground" Value="#E2E8F0" />
-            <Setter Property="Padding" Value="10,7" />
-        </Style>
-        <Style Selector="Button.stop">
-            <Setter Property="Background" Value="#7F1D1D" />
-            <Setter Property="Foreground" Value="#FEE2E2" />
-            <Setter Property="Padding" Value="14,9" />
-        </Style>
-    </Window.Styles>
+    <Panel>
+    <Grid RowDefinitions="56,*">
+        <!-- Unified Apple-style Top Toolbar -->
+        <Border Grid.Row="0"
+                Background="{DynamicResource ToolbarBgBrush}"
+                BorderBrush="{DynamicResource DividerBrush}"
+                BorderThickness="0,0,0,1"
+                Padding="16,0">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14" VerticalAlignment="Center">
+                <!-- Left: App Brand + Device Picker -->
+                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                    <Viewbox Width="34" Height="18" VerticalAlignment="Center">
+                        <Canvas Width="297" Height="150">
+                            <Path Fill="{DynamicResource TextPrimaryBrush}"
+                                  Data="M 74,144 A 69,69 0 0 1 74,6 L 174,6 L 153,36 L 79,36 A 39,39 0 0 0 79,114 L 115,114 L 131,90 L 76,90 L 97,60 L 157,60 L 194,6 C 199,4 203,5 207,10 L 291,144 L 250,144 L 197,58 L 133,144 Z" />
+                            <Path Fill="{DynamicResource AccentBrush}"
+                                  Data="M 182,101 L 218,101 L 187,144 L 151,144 Z" />
+                        </Canvas>
+                    </Viewbox>
+                    <TextBlock Text="FGO Auto" Classes="title" VerticalAlignment="Center" Margin="0,0,4,0" />
 
-    <Grid RowDefinitions="Auto,Auto,Auto,*" Margin="20" RowSpacing="14">
-        <Grid Grid.Row="0" ColumnDefinitions="*,Auto" VerticalAlignment="Center">
-            <StackPanel Spacing="3">
-                <TextBlock Text="FGO 自动点击" FontSize="25" FontWeight="Bold" />
-                <TextBlock Text="规则无先后顺序 · 命中目标自动点击 · 任一规则达限或按停止结束" Classes="muted" />
-            </StackPanel>
-            <Border Grid.Column="1" Background="#172554" CornerRadius="9" Padding="12,7" VerticalAlignment="Center">
-                <TextBlock Text="{Binding AutomationStateText}" Foreground="#BFDBFE" FontSize="12" />
-            </Border>
-        </Grid>
+                    <Border Width="1" Height="18" Background="{DynamicResource DividerBrush}" VerticalAlignment="Center" />
 
-        <Border Grid.Row="1" Classes="panel" Padding="12">
-            <Grid ColumnDefinitions="Auto,*,Auto,240,Auto,Auto,Auto" ColumnSpacing="10" RowDefinitions="Auto,Auto" VerticalAlignment="Center">
-                <TextBlock Text="ADB" VerticalAlignment="Center" Foreground="#94A3B8" />
-                <TextBox Grid.Column="1" Text="{Binding AdbPath}" PlaceholderText="adb.exe 完整路径" VerticalAlignment="Center" IsEnabled="{Binding !IsRunning}" />
-                <Button Grid.Column="2" Classes="secondary" Command="{Binding FindAdbCommand}" Content="查找" IsEnabled="{Binding !IsRunning}" />
-                <ComboBox Grid.Column="3" ItemsSource="{Binding Devices}" SelectedItem="{Binding SelectedDevice}" PlaceholderText="选择设备" VerticalAlignment="Center" IsEnabled="{Binding !IsRunning}">
-                    <ComboBox.ItemTemplate>
-                        <DataTemplate x:DataType="models:AdbDevice">
-                            <TextBlock Text="{Binding Display}" />
-                        </DataTemplate>
-                    </ComboBox.ItemTemplate>
-                </ComboBox>
-                <Button Grid.Column="4" Classes="secondary" Command="{Binding RefreshDevicesCommand}" Content="刷新设备" IsEnabled="{Binding !IsRunning}" />
-                <Button Grid.Column="5" Classes="secondary" Command="{Binding CaptureScreenshotCommand}" Content="读取截图" />
-                <Button Grid.Column="6" Classes="primary" Command="{Binding SelectTemplateCommand}" Content="框选图片目标" IsEnabled="{Binding !IsRunning}" />
-                <TextBlock Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="6" Text="{Binding StatusText}" Classes="muted" Margin="2,8,0,0" TextWrapping="Wrap" />
-            </Grid>
-        </Border>
+                    <ComboBox MinWidth="170" MaxWidth="250"
+                              ItemsSource="{Binding Devices}"
+                              SelectedItem="{Binding SelectedDevice}"
+                              PlaceholderText="选择 ADB 设备"
+                              IsEnabled="{Binding !IsRunning}"
+                              VerticalAlignment="Center">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="models:AdbDevice">
+                                <TextBlock Text="{Binding Display}" TextTrimming="CharacterEllipsis" />
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
 
-        <Border Grid.Row="2" Classes="panel" Padding="12">
-            <Grid ColumnDefinitions="Auto,230,*,Auto" ColumnSpacing="10" IsEnabled="{Binding !IsRunning}">
-                <TextBlock Text="规则套装" Foreground="#94A3B8" VerticalAlignment="Center" />
-                <ComboBox Grid.Column="1" ItemsSource="{Binding RuleSets}" SelectedItem="{Binding SelectedRuleSet}" VerticalAlignment="Center">
-                    <ComboBox.ItemTemplate>
-                        <DataTemplate x:DataType="models:RuleSet">
-                            <TextBlock Text="{Binding Display}" />
-                        </DataTemplate>
-                    </ComboBox.ItemTemplate>
-                </ComboBox>
-                <WrapPanel Grid.Column="2" Orientation="Horizontal" ItemSpacing="6" VerticalAlignment="Center">
-                    <TextBox Width="150" Text="{Binding SelectedRuleSetName}" PlaceholderText="套装名称" />
-                    <Button Classes="secondary" Command="{Binding RenameRuleSetCommand}" Content="改名" />
-                    <Button Classes="secondary" Command="{Binding CreateRuleSetCommand}" Content="新建" ToolTip.Tip="新建空套装，再从图片目标库添加规则。" />
-                    <Button Classes="secondary" Command="{Binding DuplicateRuleSetCommand}" Content="复制" ToolTip.Tip="复制当前套装，副本中的规则设置可以独立修改。" />
-                    <Button Classes="secondary" Command="{Binding DeleteRuleSetCommand}" Content="删除" ToolTip.Tip="删除当前套装，保留共用的图片目标素材。" />
-                </WrapPanel>
-                <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                    <Button Classes="secondary" Command="{Binding SaveRulesCommand}" Content="保存全部套装" />
-                    <Button Classes="secondary" Command="{Binding LoadRulesCommand}" Content="重新载入" ToolTip.Tip="从磁盘恢复全部套装，覆盖当前未保存的编辑。" />
+                    <Button Classes="apple-icon"
+                            Command="{Binding RefreshDevicesCommand}"
+                            IsEnabled="{Binding !IsRunning}"
+                            ToolTip.Tip="刷新设备并自动扫描连接本地模拟器">
+                        <PathIcon Classes="icon-sm"
+                                  Data="M17.65 6.35A7.958 7.958 0 0012 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0112 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z" />
+                    </Button>
+                </StackPanel>
+
+                <!-- Center: Live Status Pill -->
+                <Border Grid.Column="1"
+                        Classes="pill"
+                        Background="{DynamicResource ControlBgBrush}"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        Width="260">
+                    <StackPanel Orientation="Horizontal" Spacing="7" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <Ellipse Width="7" Height="7" VerticalAlignment="Center"
+                                 Fill="{DynamicResource SuccessBrush}"
+                                 IsVisible="{Binding IsRunning}" />
+                        <Ellipse Width="7" Height="7" VerticalAlignment="Center"
+                                 Fill="{DynamicResource AccentBrush}"
+                                 IsVisible="{Binding !IsRunning}" />
+                        <TextBlock Text="{Binding AutomationStateText}"
+                                   FontSize="12" FontWeight="Medium"
+                                   Foreground="{DynamicResource TextPrimaryBrush}"
+                                   TextTrimming="CharacterEllipsis"
+                                   VerticalAlignment="Center" />
+                    </StackPanel>
+                </Border>
+
+                <!-- Right: Primary Run CTA + Settings + Theme + Sidebar Toggle -->
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Button Classes="apple-primary"
+                            Command="{Binding StartRunCommand}"
+                            IsVisible="{Binding !IsRunning}"
+                            Padding="16,7">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <PathIcon Width="11" Height="11" Foreground="White"
+                                      Data="M8 5v14l11-7z" />
+                            <TextBlock Text="开始执行" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+
+                    <Button Classes="apple-danger"
+                            Command="{Binding StopRunCommand}"
+                            IsVisible="{Binding IsRunning}"
+                            Padding="16,7">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <PathIcon Width="11" Height="11" Foreground="White"
+                                      Data="M6 6h12v12H6z" />
+                            <TextBlock Text="停止执行" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+
+                    <Border Width="1" Height="18" Background="{DynamicResource DividerBrush}" VerticalAlignment="Center" Margin="2,0" />
+
+                    <!-- Settings Flyout -->
+                    <Button x:Name="SettingsButton" Classes="apple-icon" ToolTip.Tip="ADB 与偏好设置">
+                        <PathIcon Classes="icon-md"
+                                  Data="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 00.12-.61l-1.92-3.32a.49.49 0 00-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 00-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 00-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 00-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z" />
+                        <Button.Flyout>
+                            <Flyout Placement="BottomEdgeAlignedRight">
+                                <Border Width="360" Padding="4">
+                                    <StackPanel Spacing="12">
+                                        <TextBlock Text="ADB 与偏好设置" Classes="title" />
+
+                                        <StackPanel Spacing="6">
+                                            <TextBlock Text="ADB 可执行文件路径" Classes="section-label" />
+                                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                                                <TextBox Text="{Binding AdbPath}"
+                                                         PlaceholderText="adb.exe 完整路径"
+                                                         IsEnabled="{Binding !IsRunning}" />
+                                                <Button Grid.Column="1" Classes="apple-secondary"
+                                                        Command="{Binding FindAdbCommand}"
+                                                        IsEnabled="{Binding !IsRunning}"
+                                                        Content="自动查找" />
+                                            </Grid>
+                                        </StackPanel>
+
+                                        <Border Height="1" Background="{DynamicResource DividerBrush}" />
+
+                                        <StackPanel Spacing="6">
+                                            <TextBlock Text="启动体验" Classes="section-label" />
+                                            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8" VerticalAlignment="Center">
+                                                <TextBlock Text="启动时播放开屏路径动画" VerticalAlignment="Center" FontSize="12.5" />
+                                                <Button Grid.Column="1" Classes="apple-ghost" Padding="8,4" FontSize="12"
+                                                        Command="{Binding ReplaySplashCommand}"
+                                                        Content="预览" />
+                                                <ToggleSwitch Grid.Column="2"
+                                                              IsChecked="{Binding ShowSplashAnimation}"
+                                                              OnContent="" OffContent=""
+                                                              Padding="0" MinWidth="0"
+                                                              VerticalAlignment="Center" />
+                                            </Grid>
+                                        </StackPanel>
+
+                                        <Border Height="1" Background="{DynamicResource DividerBrush}" />
+
+                                        <StackPanel Spacing="6">
+                                            <TextBlock Text="配置与数据文件" Classes="section-label" />
+                                            <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                                                <Button Classes="apple-secondary" HorizontalAlignment="Stretch"
+                                                        Command="{Binding LoadRulesCommand}"
+                                                        IsEnabled="{Binding !IsRunning}"
+                                                        Content="重新载入配置" />
+                                                <Button Grid.Column="1" Classes="apple-secondary" HorizontalAlignment="Stretch"
+                                                        Command="{Binding OpenConfigFolderCommand}"
+                                                        Content="打开配置目录" />
+                                            </Grid>
+                                            <Button Classes="apple-secondary" HorizontalAlignment="Stretch"
+                                                    Command="{Binding OpenLogsFolderCommand}"
+                                                    Content="打开运行日志文件夹" />
+                                            <TextBlock Text="{Binding RulesPath}" Classes="caption" TextWrapping="Wrap" Margin="2,2,0,0" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+                            </Flyout>
+                        </Button.Flyout>
+                    </Button>
+
+                    <!-- Theme Switcher -->
+                    <Button Classes="apple-icon"
+                            Command="{Binding ToggleThemeCommand}"
+                            ToolTip.Tip="{Binding ThemeTooltip}">
+                        <Panel>
+                            <PathIcon Classes="icon-md" IsVisible="{Binding !IsDarkTheme}"
+                                      Data="M12 3a9 9 0 109 9c0-.46-.04-.92-.1-1.36a5.389 5.389 0 01-4.4 2.26 5.403 5.403 0 01-3.14-9.8c-.44-.06-.9-.1-1.36-.1z" />
+                            <PathIcon Classes="icon-md" IsVisible="{Binding IsDarkTheme}"
+                                      Data="M12 7a5 5 0 100 10 5 5 0 000-10zm0-5a1 1 0 011 1v2a1 1 0 11-2 0V3a1 1 0 011-1zm0 16a1 1 0 011 1v2a1 1 0 11-2 0v-2a1 1 0 011-1zm9-7h-2a1 1 0 110-2h2a1 1 0 110 2zM5 12H3a1 1 0 110-2h2a1 1 0 110 2zm13.36 6.36l-1.41-1.41a1 1 0 111.41-1.41l1.41 1.41a1 1 0 11-1.41 1.41zM7.05 7.05L5.64 5.64A1 1 0 117.05 4.22l1.41 1.41a1 1 0 01-1.41 1.42zm11.31-2.83l-1.41 1.41a1 1 0 11-1.41-1.41l1.41-1.41a1 1 0 111.41 1.41zM7.05 16.95l-1.41 1.41a1 1 0 11-1.41-1.41l1.41-1.41a1 1 0 111.41 1.41z" />
+                        </Panel>
+                    </Button>
+
+                    <!-- Collapse / Expand Sidebar -->
+                    <Button Classes="apple-icon"
+                            Command="{Binding ToggleSidebarCommand}"
+                            ToolTip.Tip="展开或收起右侧工作台（专注挂机预览）">
+                        <PathIcon Classes="icon-md"
+                                  Data="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-5 16H5V5h9v14zm5 0h-3V5h3v14z" />
+                    </Button>
                 </StackPanel>
             </Grid>
         </Border>
 
-        <Grid Grid.Row="3" ColumnDefinitions="320,440,*" ColumnSpacing="14">
-            <Grid Grid.Column="0" RowDefinitions="*,170" RowSpacing="14">
-                <Border Classes="panel">
-                    <Grid RowDefinitions="Auto,*,Auto,Auto,Auto" RowSpacing="8">
-                        <StackPanel Grid.Row="0" Spacing="3">
-                            <TextBlock Text="图片目标库" FontSize="16" FontWeight="SemiBold" />
-                            <TextBlock Text="素材由各套装共用，选中后添加到当前套装。" Classes="muted" FontSize="12" TextWrapping="Wrap" />
-                            <TextBlock Text="{Binding TemplateSelectionHint}" Classes="muted" FontSize="11" TextWrapping="Wrap" />
-                        </StackPanel>
+        <!-- Main Workspace: Preview Stage + Collapsible Inspector Sidebar -->
+        <Grid Grid.Row="1" ColumnDefinitions="*,Auto">
+            <!-- Left: Cinema Preview Stage -->
+            <Grid Grid.Column="0" RowDefinitions="*,Auto" Margin="14,14,14,12" RowSpacing="10">
+                <Border Grid.Row="0"
+                        CornerRadius="14"
+                        Background="{DynamicResource StageBgBrush}"
+                        BorderBrush="{DynamicResource StageBorderBrush}"
+                        BorderThickness="1"
+                        BoxShadow="{DynamicResource CardShadow}"
+                        ClipToBounds="True">
+                    <Grid RowDefinitions="46,*">
+                        <!-- Stage Top Bar -->
+                        <Border Grid.Row="0"
+                                Background="{DynamicResource StageChromeBgBrush}"
+                                BorderBrush="#26FFFFFF"
+                                BorderThickness="0,0,0,1"
+                                Padding="14,0">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10" VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                    <Ellipse Width="7" Height="7" VerticalAlignment="Center"
+                                             Fill="#30D158"
+                                             IsVisible="{Binding !IsPreviewFrozen}" />
+                                    <Ellipse Width="7" Height="7" VerticalAlignment="Center"
+                                             Fill="#0A84FF"
+                                             IsVisible="{Binding IsPreviewFrozen}" />
+                                    <TextBlock Text="{Binding PreviewStatusText}"
+                                               Foreground="#EBEBF5"
+                                               FontSize="12"
+                                               TextTrimming="CharacterEllipsis"
+                                               VerticalAlignment="Center" />
+                                    <Border Background="#22FFFFFF" CornerRadius="5" Padding="6,2"
+                                            IsVisible="{Binding IsPreviewFrozen}">
+                                        <TextBlock Text="{Binding ScreenSizeText}" Foreground="#AEAEB2" FontSize="11" />
+                                    </Border>
+                                </StackPanel>
 
-                        <ListBox Grid.Row="1" ItemsSource="{Binding ImageTargets}" SelectedItem="{Binding SelectedImageTarget}"
-                                 Background="#0B1220" BorderBrush="#24334A" BorderThickness="1">
-                            <ListBox.ItemTemplate>
-                                <DataTemplate x:DataType="models:ImageMatchTarget">
-                                    <StackPanel Orientation="Horizontal" Spacing="8" Margin="4,5">
-                                        <Border Width="72" Height="44" Background="#080E18" BorderBrush="#24334A" BorderThickness="1" CornerRadius="5" ClipToBounds="True">
-                                            <Image Source="{Binding Thumbnail}" Stretch="Uniform" />
-                                        </Border>
-                                        <TextBlock Text="{Binding Display}" Foreground="#E2E8F0" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" />
-                                    </StackPanel>
-                                </DataTemplate>
-                            </ListBox.ItemTemplate>
-                        </ListBox>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                    <Button Classes="apple-primary"
+                                            Command="{Binding SelectTemplateCommand}"
+                                            IsEnabled="{Binding !IsRunning}"
+                                            IsVisible="{Binding !IsPreviewFrozen}"
+                                            Padding="12,5" FontSize="12">
+                                        <StackPanel Orientation="Horizontal" Spacing="5">
+                                            <PathIcon Width="13" Height="13" Foreground="White"
+                                                      Data="M17 15h2V7c0-1.1-.9-2-2-2H9v2h8v8zM7 17V1H5v4H1v2h4v10c0 1.1.9 2 2 2h10v4h2v-4h4v-2H7z" />
+                                            <TextBlock Text="框选目标" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
 
-                        <Grid Grid.Row="2" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6" VerticalAlignment="Center">
-                            <TextBlock Text="名称" Classes="muted" VerticalAlignment="Center" />
-                            <TextBox Grid.Column="1" Text="{Binding SelectedImageTargetName}" PlaceholderText="例如：战斗开始" />
-                            <Button Grid.Column="2" Classes="secondary" Command="{Binding RenameSelectedImageTargetCommand}" Content="改名" />
-                        </Grid>
+                                    <Button Classes="stage-btn"
+                                            Command="{Binding CancelTemplateSelectionCommand}"
+                                            IsVisible="{Binding IsSelectingTemplate}"
+                                            Content="取消框选" />
 
-                        <WrapPanel Grid.Row="3" Orientation="Horizontal" ItemSpacing="6">
-                            <Button Classes="secondary" Command="{Binding TestSelectedImageMatchCommand}" Content="测试匹配" />
-                            <Button Classes="secondary" Command="{Binding DeleteSelectedImageTargetCommand}" Content="删除目标" ToolTip.Tip="删除图片及全部套装中引用它的规则。" />
-                            <Button Classes="secondary" Command="{Binding CancelTemplateSelectionCommand}" Content="取消框选" />
-                        </WrapPanel>
+                                    <Button Classes="stage-btn"
+                                            Command="{Binding ClearMatchOverlayCommand}"
+                                            IsVisible="{Binding HasMatchOverlay}"
+                                            Content="返回实时预览" />
 
-                        <Grid Grid.Row="4" ColumnDefinitions="*,*" ColumnSpacing="6">
-                            <Button Classes="primary" Command="{Binding AddSelectedImageRuleCommand}" Content="添加到套装" HorizontalAlignment="Stretch" />
-                            <Button Grid.Column="1" Classes="secondary" Command="{Binding AddSelectedNoblePhantasmRuleCommand}" Content="添加宝具卡" HorizontalAlignment="Stretch"
-                                    ToolTip.Tip="框选上方宝具的固定图案后添加；选卡时优先使用宝具，普通卡补齐三张。" />
+                                    <Button Classes="stage-btn"
+                                            Command="{Binding CaptureScreenshotCommand}"
+                                            IsVisible="{Binding !IsPreviewFrozen}"
+                                            ToolTip.Tip="读取一帧原始分辨率截图">
+                                        <StackPanel Orientation="Horizontal" Spacing="5">
+                                            <PathIcon Width="13" Height="13" Foreground="#EBEBF5"
+                                                      Data="M12 8.8a3.2 3.2 0 100 6.4 3.2 3.2 0 000-6.4zM9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z" />
+                                            <TextBlock Text="截图" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+
+                                    <Button Classes="stage-btn"
+                                            Command="{Binding ReconnectPreviewCommand}"
+                                            IsVisible="{Binding !IsPreviewFrozen}"
+                                            ToolTip.Tip="重新建立 30fps 实时视频预览">
+                                        <PathIcon Width="13" Height="13" Foreground="#EBEBF5"
+                                                  Data="M17.65 6.35A7.958 7.958 0 0012 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0112 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z" />
+                                    </Button>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
+                        <!-- Stage Canvas -->
+                        <Grid Grid.Row="1">
+                            <!-- Empty Preview Placeholder -->
+                            <StackPanel IsVisible="{Binding !HasPreviewImage}"
+                                        HorizontalAlignment="Center" VerticalAlignment="Center"
+                                        Spacing="10" MaxWidth="320">
+                                <Border Width="52" Height="52" CornerRadius="14"
+                                        Background="#1C1C22" BorderBrush="#2C2C36" BorderThickness="1"
+                                        HorizontalAlignment="Center">
+                                    <PathIcon Width="24" Height="24" Foreground="#6E6E78"
+                                              Data="M21 3H3c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h5v2h8v-2h5c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 14H3V5h18v12z" />
+                                </Border>
+                                <TextBlock Text="连接 Android 设备后自动预览画面"
+                                           Foreground="#D1D1D6" FontSize="14" FontWeight="Medium"
+                                           HorizontalAlignment="Center" TextAlignment="Center" />
+                                <TextBlock Text="在顶部选择已授权设备或点刷新自动连接模拟器，&#10;随后点「框选目标」拖选按钮即可开始配置。"
+                                           Foreground="#8E8E93" FontSize="12" LineHeight="19"
+                                           HorizontalAlignment="Center" TextAlignment="Center" />
+                            </StackPanel>
+
+                            <!-- Live / Frozen Screenshot Preview -->
+                            <controls:ScreenshotPreview Source="{Binding DisplayedPreviewImage}"
+                                                        IsSelecting="{Binding IsSelectingTemplate}"
+                                                        KeepSelectionVisible="{Binding HasPendingSelection}"
+                                                        MatchOverlays="{Binding PreviewMatchOverlays}"
+                                                        FrameNumber="{Binding LivePreviewFrameNumber}"
+                                                        HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                                                        ClipToBounds="True"
+                                                        SelectionUpdated="OnPreviewSelectionUpdated"
+                                                        SelectionCompleted="OnPreviewSelectionCompleted"
+                                                        OverlayDismissed="OnPreviewOverlayDismissed" />
+
+                            <!-- Floating Match Test Result Bar -->
+                            <Border IsVisible="{Binding HasMatchOverlay}"
+                                    Classes="apple-card"
+                                    BoxShadow="{DynamicResource FloatingShadow}"
+                                    VerticalAlignment="Bottom"
+                                    HorizontalAlignment="Center"
+                                    Margin="16"
+                                    Padding="12,9"
+                                    MaxWidth="560">
+                                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10" VerticalAlignment="Center">
+                                    <Ellipse Width="8" Height="8" Fill="{DynamicResource SuccessBrush}" VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="1" Text="{Binding MatchOverlaySummary}"
+                                               FontSize="12" TextWrapping="Wrap"
+                                               Foreground="{DynamicResource TextPrimaryBrush}"
+                                               VerticalAlignment="Center" />
+                                    <Button Grid.Column="2" Classes="apple-secondary" Padding="10,5" FontSize="12"
+                                            Command="{Binding ClearMatchOverlayCommand}"
+                                            Content="返回预览" />
+                                </Grid>
+                            </Border>
+
+                            <!-- Floating Selection Quick-Save Card -->
+                            <Border IsVisible="{Binding HasPendingSelection}"
+                                    Classes="apple-card"
+                                    BoxShadow="{DynamicResource FloatingShadow}"
+                                    VerticalAlignment="Bottom"
+                                    HorizontalAlignment="Center"
+                                    Margin="16"
+                                    Padding="14"
+                                    MinWidth="420" MaxWidth="520">
+                                <StackPanel Spacing="10">
+                                    <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
+                                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                            <Border Background="{DynamicResource AccentSoftBgBrush}" CornerRadius="6" Padding="6,2">
+                                                <TextBlock Text="已框选目标" FontSize="11.5" FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource AccentBrush}" />
+                                            </Border>
+                                            <TextBlock Text="{Binding PendingSelectionSummary}"
+                                                       Classes="muted" FontFamily="{StaticResource MonoFontFamily}"
+                                                       VerticalAlignment="Center" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
+                                            <Button Classes="apple-ghost" Padding="8,4" FontSize="12"
+                                                    Command="{Binding ReselectPendingSelectionCommand}"
+                                                    Content="重框" />
+                                            <Button Classes="apple-ghost" Padding="8,4" FontSize="12"
+                                                    Command="{Binding CancelPendingSelectionCommand}"
+                                                    Content="取消" />
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <TextBox x:Name="PendingTargetNameBox"
+                                             Text="{Binding PendingTargetName}"
+                                             PlaceholderText="目标名称（如：攻击、红卡、好友助战、宝具1；留空自动命名）"
+                                             KeyDown="OnPendingTargetNameKeyDown" />
+
+                                    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                                        <Button Classes="apple-primary" HorizontalAlignment="Stretch"
+                                                Command="{Binding ConfirmPendingSelectionAddRuleCommand}"
+                                                Content="加入当前套装" />
+                                        <Button Grid.Column="1" Classes="apple-tinted"
+                                                Command="{Binding ConfirmPendingSelectionAddNobleCommand}"
+                                                Content="设为宝具卡" />
+                                        <Button Grid.Column="2" Classes="apple-secondary"
+                                                Command="{Binding ConfirmPendingSelectionLibraryOnlyCommand}"
+                                                Content="仅存目标库" />
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
                         </Grid>
                     </Grid>
                 </Border>
 
-                <Border Grid.Row="1" Classes="panel" Padding="12">
-                    <Grid RowDefinitions="Auto,*" RowSpacing="6">
-                        <TextBlock Text="运行记录" FontWeight="SemiBold" />
-                        <ListBox Grid.Row="1" ItemsSource="{Binding Logs}" Background="Transparent" BorderThickness="0">
-                            <ListBox.ItemTemplate>
-                                <DataTemplate>
-                                    <TextBlock Text="{Binding}" Foreground="#CBD5E1" FontSize="11" TextWrapping="Wrap" Margin="2,2" />
-                                </DataTemplate>
-                            </ListBox.ItemTemplate>
-                        </ListBox>
+                <!-- Bottom Subtle Status Bar -->
+                <Border Grid.Row="1"
+                        Classes="apple-subtle-card"
+                        Padding="12,7">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding StatusText}"
+                                   Classes="muted"
+                                   TextTrimming="CharacterEllipsis"
+                                   ToolTip.Tip="{Binding StatusText}"
+                                   VerticalAlignment="Center" />
+                        <Button Grid.Column="1"
+                                Classes="apple-ghost"
+                                Padding="8,3" FontSize="11.5"
+                                Command="{Binding SelectSidebarTabCommand}"
+                                CommandParameter="2"
+                                Content="查看日志 ›" />
                     </Grid>
                 </Border>
             </Grid>
 
-            <Border Grid.Column="1" Classes="panel" Padding="12">
-                <Grid RowDefinitions="Auto,*,Auto,Auto" RowSpacing="9">
-                    <StackPanel Grid.Row="0" Spacing="3">
-                        <TextBlock Text="当前套装的点击规则" FontSize="16" FontWeight="SemiBold" />
-                        <TextBlock Text="宝具优先，普通卡随机补齐三张，每张一次。普通按钮单点，列表可选最上方。" Classes="muted" FontSize="12" TextWrapping="Wrap" />
-                    </StackPanel>
-
-                    <ListBox Grid.Row="1" ItemsSource="{Binding ClickRules}" SelectedItem="{Binding SelectedClickRule}"
-                             Background="#0B1220" BorderBrush="#24334A" BorderThickness="1">
-                        <ListBox.ItemTemplate>
-                            <DataTemplate x:DataType="models:ImageClickRule">
-                                <Border Background="#111B2D" CornerRadius="8" Padding="6" Margin="3">
-                                    <Grid ColumnDefinitions="92,*" ColumnSpacing="8">
-                                        <Border Width="88" Height="60" Background="#080E18" BorderBrush="#24334A" BorderThickness="1" CornerRadius="5" ClipToBounds="True" VerticalAlignment="Center">
-                                            <Image Source="{Binding Thumbnail}" Stretch="Uniform" />
-                                        </Border>
-                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="4">
-                                            <TextBlock Text="{Binding Display}" Foreground="#E2E8F0" FontSize="12" TextWrapping="Wrap" />
-                                            <TextBlock Text="{Binding TriggerCountDisplay}" Classes="muted" FontSize="11" TextWrapping="Wrap" />
-                                        </StackPanel>
-                                    </Grid>
-                                </Border>
-                            </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
-
-                    <StackPanel Grid.Row="2" Spacing="8" IsEnabled="{Binding !IsRunning}">
-                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
-                            <TextBlock Text="匹配阈值" Classes="muted" VerticalAlignment="Center" />
-                            <TextBox Grid.Column="1" Width="90" HorizontalAlignment="Left" Text="{Binding SelectedRuleThreshold}" PlaceholderText="0.82" />
-                            <Button Grid.Column="2" Classes="secondary" Command="{Binding DeleteSelectedClickRuleCommand}" Content="移除规则" />
-                        </Grid>
-                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
-                            <TextBlock Text="触发次数上限" Classes="muted" VerticalAlignment="Center" />
-                            <TextBox Grid.Column="1" Text="{Binding SelectedRuleTriggerLimit}" PlaceholderText="留空 = 无限次" />
-                            <Button Grid.Column="2" Classes="secondary" Command="{Binding ApplySelectedRuleSettingsCommand}" Content="应用" />
-                        </Grid>
-                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
-                            <TextBlock Text="执行方式" Classes="muted" VerticalAlignment="Center" />
-                            <ComboBox Grid.Column="1" ItemsSource="{Binding RuleModeNames}" SelectedIndex="{Binding SelectedRuleModeIndex}" HorizontalAlignment="Stretch" />
-                        </Grid>
-                        <TextBlock Text="设置后点应用；宝具优先、普通卡补齐三张。任一规则达次数上限即停止全部，每次开始重新计数。"
-                                   Classes="muted" FontSize="11" TextWrapping="Wrap" />
-                    </StackPanel>
-
-                    <Grid Grid.Row="3" ColumnDefinitions="*,*" ColumnSpacing="8">
-                        <Button Classes="primary" Command="{Binding StartRunCommand}" Content="{Binding StartRunButtonText}" />
-                        <Button Grid.Column="1" Classes="stop" Command="{Binding StopRunCommand}" Content="停止" IsEnabled="{Binding IsRunning}" />
-                    </Grid>
-                </Grid>
-            </Border>
-
-            <Border Grid.Column="2" Classes="panel" Padding="12">
-                <Grid RowDefinitions="Auto,*" RowSpacing="9">
-                    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
-                        <StackPanel Spacing="3">
-                            <TextBlock Text="平板屏幕预览" FontSize="16" FontWeight="SemiBold" />
-                            <TextBlock Text="{Binding PreviewStatusText}" Foreground="#67E8F9" FontSize="12" TextWrapping="Wrap" />
-                        </StackPanel>
-                        <TextBlock Grid.Column="1" Text="{Binding ScreenSizeText}" Classes="muted" VerticalAlignment="Center" IsVisible="{Binding IsSelectingTemplate}" />
-                        <Button Grid.Column="2" Content="重连预览" Command="{Binding ReconnectPreviewCommand}" Classes="secondary" />
-                    </Grid>
-
-                    <Border Grid.Row="1" Background="#080E18" BorderBrush="#24334A" BorderThickness="1" CornerRadius="10" ClipToBounds="True">
-                        <Grid>
-                            <TextBlock Text="读取截图后点“框选图片目标”\n目标缩略图会显示在规则列表中"
-                                       Foreground="#64748B" TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                            <controls:ScreenshotPreview Source="{Binding DisplayedPreviewImage}" IsSelecting="{Binding IsSelectingTemplate}" FrameNumber="{Binding LivePreviewFrameNumber}"
-                                                        HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ClipToBounds="True"
-                                                        SelectionUpdated="OnPreviewSelectionUpdated"
-                                                        SelectionCompleted="OnPreviewSelectionCompleted" />
+            <!-- Right: Collapsible Apple Inspector Sidebar -->
+            <Border Grid.Column="1"
+                    Width="390"
+                    IsVisible="{Binding IsSidebarVisible}"
+                    Background="{DynamicResource SidebarBgBrush}"
+                    BorderBrush="{DynamicResource DividerBrush}"
+                    BorderThickness="1,0,0,0"
+                    Padding="14">
+                <Grid RowDefinitions="Auto,*" RowSpacing="12">
+                    <!-- Apple Segmented Control -->
+                    <Border Grid.Row="0" Classes="segment-track">
+                        <Grid ColumnDefinitions="*,*,*">
+                            <Button Grid.Column="0" Classes="segment-item"
+                                    Classes.active="{Binding IsRulesTabActive}"
+                                    Command="{Binding SelectSidebarTabCommand}" CommandParameter="0"
+                                    Content="规则套装" />
+                            <Button Grid.Column="1" Classes="segment-item"
+                                    Classes.active="{Binding IsTargetsTabActive}"
+                                    Command="{Binding SelectSidebarTabCommand}" CommandParameter="1"
+                                    Content="目标库" />
+                            <Button Grid.Column="2" Classes="segment-item"
+                                    Classes.active="{Binding IsLogsTabActive}"
+                                    Command="{Binding SelectSidebarTabCommand}" CommandParameter="2"
+                                    Content="运行日志" />
                         </Grid>
                     </Border>
+
+                    <!-- Tab 0: Rule Sets & Rules Inspector -->
+                    <Grid Grid.Row="1" IsVisible="{Binding IsRulesTabActive}"
+                          RowDefinitions="Auto,Auto,*,Auto" RowSpacing="10">
+                        <!-- Rule Set Switcher Row -->
+                        <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6" IsEnabled="{Binding !IsRunning}">
+                            <ComboBox Grid.Column="0"
+                                      ItemsSource="{Binding RuleSets}"
+                                      SelectedItem="{Binding SelectedRuleSet}"
+                                      HorizontalAlignment="Stretch">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate x:DataType="models:RuleSet">
+                                        <TextBlock Text="{Binding Display}" TextTrimming="CharacterEllipsis" />
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+
+                            <Button Grid.Column="1" Classes="apple-secondary" Width="32" Height="32" Padding="0"
+                                    ToolTip.Tip="管理套装（新建、复制、改名、删除）">
+                                <PathIcon Classes="icon-sm"
+                                          Data="M6 10c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm12 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm-6 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z" />
+                                <Button.Flyout>
+                                    <MenuFlyout Placement="BottomEdgeAlignedRight">
+                                        <MenuItem Header="新建空套装" Command="{Binding CreateRuleSetCommand}" />
+                                        <MenuItem Header="复制当前套装" Command="{Binding DuplicateRuleSetCommand}" />
+                                        <MenuItem Header="重命名当前套装" Command="{Binding BeginRenameRuleSetCommand}" />
+                                        <Separator />
+                                        <MenuItem Header="删除当前套装" Command="{Binding DeleteRuleSetCommand}" />
+                                    </MenuFlyout>
+                                </Button.Flyout>
+                            </Button>
+
+                            <Button Grid.Column="2"
+                                    Classes="apple-tinted"
+                                    Command="{Binding SaveRulesCommand}"
+                                    Padding="10,6"
+                                    ToolTip.Tip="保存全部套装到磁盘">
+                                <StackPanel Orientation="Horizontal" Spacing="5">
+                                    <Ellipse Width="6" Height="6" Fill="{DynamicResource AccentBrush}"
+                                             IsVisible="{Binding HasUnsavedChanges}" VerticalAlignment="Center" />
+                                    <TextBlock Text="{Binding SaveButtonText}" FontSize="12" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                        </Grid>
+
+                        <!-- Inline RuleSet Rename Bar -->
+                        <Border Grid.Row="1" Classes="apple-card" Padding="8"
+                                IsVisible="{Binding IsRenamingRuleSet}">
+                            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
+                                <TextBox x:Name="RuleSetNameBox"
+                                         Text="{Binding SelectedRuleSetName}"
+                                         PlaceholderText="输入套装新名称"
+                                         KeyDown="OnRuleSetNameKeyDown" />
+                                <Button Grid.Column="1" Classes="apple-primary" Padding="10,5" FontSize="12"
+                                        Command="{Binding RenameRuleSetCommand}" Content="确定" />
+                                <Button Grid.Column="2" Classes="apple-ghost" Padding="8,5" FontSize="12"
+                                        Command="{Binding CancelRenameRuleSetCommand}" Content="取消" />
+                            </Grid>
+                        </Border>
+
+                        <!-- Rules List -->
+                        <Grid Grid.Row="2">
+                            <Border IsVisible="{Binding !HasClickRules}"
+                                    Classes="apple-card" Padding="20" VerticalAlignment="Center">
+                                <StackPanel Spacing="10" HorizontalAlignment="Center">
+                                    <TextBlock Text="当前套装还没有点击规则" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                                    <TextBlock Text="在左侧画面框选按钮，或从图片目标库添加规则。"
+                                               Classes="muted" TextAlignment="Center" TextWrapping="Wrap" />
+                                    <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" Margin="0,4,0,0">
+                                        <Button Classes="apple-primary" Command="{Binding SelectTemplateCommand}"
+                                                IsEnabled="{Binding !IsRunning}" Content="框选目标" />
+                                        <Button Classes="apple-secondary" Command="{Binding SelectSidebarTabCommand}"
+                                                CommandParameter="1" Content="打开目标库" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <ListBox Classes="apple-list"
+                                     IsVisible="{Binding HasClickRules}"
+                                     ItemsSource="{Binding ClickRules}"
+                                     SelectedItem="{Binding SelectedClickRule}">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate x:DataType="models:ImageClickRule">
+                                        <Border Classes="apple-card" Padding="8" Margin="1" Opacity="{Binding CardOpacity}">
+                                            <Grid ColumnDefinitions="64,*,Auto,Auto" ColumnSpacing="8" VerticalAlignment="Center">
+                                                <Border Width="64" Height="46" CornerRadius="7"
+                                                        Background="{DynamicResource StageBgBrush}"
+                                                        BorderBrush="{DynamicResource BorderBrushSubtle}"
+                                                        BorderThickness="1" ClipToBounds="True">
+                                                    <Image Source="{Binding Thumbnail}" Stretch="Uniform" />
+                                                </Border>
+
+                                                <StackPanel Grid.Column="1" Spacing="5" VerticalAlignment="Center">
+                                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                                        <TextBlock Text="{Binding Name}"
+                                                                   FontWeight="SemiBold" FontSize="13"
+                                                                   TextTrimming="CharacterEllipsis" />
+                                                        <Border CornerRadius="4" Padding="5,1"
+                                                                Background="{DynamicResource ControlBgBrush}"
+                                                                IsVisible="{Binding !IsEnabled}"
+                                                                VerticalAlignment="Center">
+                                                            <TextBlock Text="已停用" FontSize="10" Foreground="{DynamicResource TextSecondaryBrush}" />
+                                                        </Border>
+                                                    </StackPanel>
+                                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                                        <!-- Mode Badges by rule type -->
+                                                        <Border CornerRadius="5" Padding="6,2"
+                                                                Background="{DynamicResource NobleSoftBgBrush}"
+                                                                IsVisible="{Binding IsNoblePhantasm}">
+                                                            <TextBlock Text="{Binding ModeBadgeText}" FontSize="10.5" FontWeight="SemiBold"
+                                                                       Foreground="{DynamicResource NobleTextBrush}" />
+                                                        </Border>
+                                                        <Border CornerRadius="5" Padding="6,2"
+                                                                Background="{DynamicResource AccentSoftBgBrush}"
+                                                                IsVisible="{Binding IsCommandCard}">
+                                                            <TextBlock Text="{Binding ModeBadgeText}" FontSize="10.5" FontWeight="SemiBold"
+                                                                       Foreground="{DynamicResource AccentBrush}" />
+                                                        </Border>
+                                                        <Border CornerRadius="5" Padding="6,2"
+                                                                Background="{DynamicResource WarningSoftBgBrush}"
+                                                                IsVisible="{Binding PreferTopmostMatch}">
+                                                            <TextBlock Text="{Binding ModeBadgeText}" FontSize="10.5" FontWeight="SemiBold"
+                                                                       Foreground="{DynamicResource WarningTextBrush}" />
+                                                        </Border>
+                                                        <Border CornerRadius="5" Padding="6,2"
+                                                                Background="{DynamicResource SuccessSoftBgBrush}"
+                                                                IsVisible="{Binding DelayTrigger}">
+                                                            <TextBlock Text="{Binding ModeBadgeText}" FontSize="10.5" FontWeight="SemiBold"
+                                                                       Foreground="{DynamicResource SuccessTextBrush}" />
+                                                        </Border>
+                                                        <Border CornerRadius="5" Padding="6,2"
+                                                                Background="{DynamicResource ControlBgBrush}"
+                                                                IsVisible="{Binding IsStandardMode}">
+                                                            <TextBlock Text="{Binding ModeBadgeText}" FontSize="10.5" FontWeight="Medium"
+                                                                       Foreground="{DynamicResource TextSecondaryBrush}" />
+                                                        </Border>
+
+                                                        <TextBlock Text="{Binding ThresholdText}"
+                                                                   Classes="caption" VerticalAlignment="Center"
+                                                                   FontFamily="{StaticResource MonoFontFamily}" />
+                                                    </StackPanel>
+                                                </StackPanel>
+
+                                                <Border Grid.Column="2" CornerRadius="7" Padding="7,4"
+                                                        Background="{DynamicResource CardSubtleBgBrush}"
+                                                        BorderBrush="{DynamicResource BorderBrushSubtle}"
+                                                        BorderThickness="1"
+                                                        VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding TriggerShortDisplay}"
+                                                               FontSize="11.5" FontWeight="SemiBold"
+                                                               FontFamily="{StaticResource MonoFontFamily}"
+                                                               Foreground="{DynamicResource TextSecondaryBrush}" />
+                                                </Border>
+
+                                                <Button Grid.Column="3" Classes="apple-icon" Width="26" Height="26"
+                                                        Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).ToggleRuleEnabledCommand}"
+                                                        CommandParameter="{Binding}"
+                                                        IsEnabled="{Binding !$parent[Window].((vm:MainViewModel)DataContext).IsRunning}"
+                                                        ToolTip.Tip="点击快速启用或停用此规则"
+                                                        VerticalAlignment="Center">
+                                                    <Panel>
+                                                        <Ellipse Width="10" Height="10" Fill="{DynamicResource SuccessBrush}"
+                                                                 IsVisible="{Binding IsEnabled}" />
+                                                        <Ellipse Width="10" Height="10" Stroke="{DynamicResource TextTertiaryBrush}" StrokeThickness="1.8"
+                                                                 IsVisible="{Binding !IsEnabled}" />
+                                                    </Panel>
+                                                </Button>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </Grid>
+
+                        <!-- Selected Rule Inspector Card -->
+                        <Border Grid.Row="3" Classes="apple-card" Padding="12"
+                                IsVisible="{Binding HasSelectedClickRule}">
+                            <StackPanel Spacing="9">
+                                <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="6" VerticalAlignment="Center">
+                                    <ToggleSwitch IsChecked="{Binding SelectedRuleIsEnabled}"
+                                                  IsEnabled="{Binding !IsRunning}"
+                                                  OnContent="启用" OffContent="停用"
+                                                  Padding="0" MinWidth="0"
+                                                  VerticalAlignment="Center" />
+                                    <Border Grid.Column="1" />
+                                    <Button Grid.Column="2" Classes="apple-tinted" Padding="9,4" FontSize="12"
+                                            Command="{Binding TestSelectedClickRuleMatchCommand}"
+                                            ToolTip.Tip="抓取当前画面测试此规则的匹配度，并在预览图上高亮标出命中框"
+                                            Content="测试匹配" />
+                                    <Button Grid.Column="3" Classes="apple-danger-tinted" Padding="8,4" FontSize="12"
+                                            Command="{Binding DeleteSelectedClickRuleCommand}"
+                                            IsEnabled="{Binding !IsRunning}"
+                                            Content="移除" />
+                                </Grid>
+
+                                <StackPanel Spacing="8" IsEnabled="{Binding !IsRunning}">
+                                    <Grid ColumnDefinitions="64,*,Auto" ColumnSpacing="8" VerticalAlignment="Center">
+                                        <TextBlock Text="目标名称" Classes="muted" VerticalAlignment="Center" />
+                                        <TextBox Grid.Column="1"
+                                                 Text="{Binding SelectedRuleTargetName}"
+                                                 PlaceholderText="输入名称后回车"
+                                                 KeyDown="OnRuleTargetNameKeyDown" />
+                                        <Button Grid.Column="2" Classes="apple-secondary" Padding="9,5" FontSize="12"
+                                                Command="{Binding RenameSelectedRuleTargetCommand}"
+                                                Content="改名" />
+                                    </Grid>
+
+                                    <Grid ColumnDefinitions="64,*" ColumnSpacing="8" VerticalAlignment="Center">
+                                        <TextBlock Text="执行方式" Classes="muted" VerticalAlignment="Center" />
+                                        <ComboBox Grid.Column="1"
+                                                  ItemsSource="{Binding RuleModeNames}"
+                                                  SelectedIndex="{Binding SelectedRuleModeIndex}"
+                                                  HorizontalAlignment="Stretch" />
+                                    </Grid>
+
+                                    <Grid ColumnDefinitions="64,*,56" ColumnSpacing="8" VerticalAlignment="Center">
+                                        <TextBlock Text="匹配阈值" Classes="muted" VerticalAlignment="Center" />
+                                        <Slider Grid.Column="1"
+                                                Minimum="0.50" Maximum="0.99"
+                                                TickFrequency="0.01" IsSnapToTickEnabled="True"
+                                                Value="{Binding SelectedRuleThresholdValue}"
+                                                VerticalAlignment="Center" />
+                                        <TextBox Grid.Column="2"
+                                                 Text="{Binding SelectedRuleThreshold}"
+                                                 MinHeight="28" Padding="6,3"
+                                                 HorizontalContentAlignment="Center"
+                                                 FontFamily="{StaticResource MonoFontFamily}" />
+                                    </Grid>
+
+                                    <Grid ColumnDefinitions="64,*,Auto" ColumnSpacing="8" VerticalAlignment="Center">
+                                        <TextBlock Text="次数上限" Classes="muted" VerticalAlignment="Center" />
+                                        <TextBox Grid.Column="1"
+                                                 Text="{Binding SelectedRuleTriggerLimit}"
+                                                 PlaceholderText="留空 = 无限次（达限停止全部）" />
+                                        <Button Grid.Column="2" Classes="apple-secondary" Padding="9,5" FontSize="12"
+                                                Command="{Binding ClearSelectedRuleTriggerLimitCommand}"
+                                                Content="无限" />
+                                    </Grid>
+                                </StackPanel>
+
+                                <TextBlock Text="修改即时生效并自动保存；关闭单条规则可临时跳过。"
+                                           Classes="caption" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+
+                    <!-- Tab 1: Shared Image Target Library -->
+                    <Grid Grid.Row="1" IsVisible="{Binding IsTargetsTabActive}"
+                          RowDefinitions="Auto,*,Auto" RowSpacing="10">
+                        <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="8" VerticalAlignment="Center">
+                            <StackPanel Spacing="2">
+                                <TextBlock Text="共享图片目标库" FontWeight="SemiBold" FontSize="13.5" />
+                                <TextBlock Text="所有套装共用这里的截图模板" Classes="caption" />
+                            </StackPanel>
+                            <Button Grid.Column="1" Classes="apple-tinted"
+                                    Command="{Binding SelectTemplateCommand}"
+                                    IsEnabled="{Binding !IsRunning}"
+                                    Content="+ 框选新目标" />
+                        </Grid>
+
+                        <Grid Grid.Row="1">
+                            <Border IsVisible="{Binding !HasImageTargets}"
+                                    Classes="apple-card" Padding="20" VerticalAlignment="Center">
+                                <StackPanel Spacing="8" HorizontalAlignment="Center">
+                                    <TextBlock Text="还没有图片目标" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                                    <TextBlock Text="点「框选新目标」在左侧画面拖选按钮或图标即可创建。"
+                                               Classes="muted" TextAlignment="Center" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Border>
+
+                            <ListBox Classes="apple-list"
+                                     IsVisible="{Binding HasImageTargets}"
+                                     ItemsSource="{Binding ImageTargets}"
+                                     SelectedItem="{Binding SelectedImageTarget}">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate x:DataType="models:ImageMatchTarget">
+                                        <Border Classes="apple-card" Padding="8" Margin="1">
+                                            <Grid ColumnDefinitions="64,*" ColumnSpacing="10" VerticalAlignment="Center">
+                                                <Border Width="64" Height="44" CornerRadius="7"
+                                                        Background="{DynamicResource StageBgBrush}"
+                                                        BorderBrush="{DynamicResource BorderBrushSubtle}"
+                                                        BorderThickness="1" ClipToBounds="True">
+                                                    <Image Source="{Binding Thumbnail}" Stretch="Uniform" />
+                                                </Border>
+                                                <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13"
+                                                               TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Classes="caption" FontFamily="{StaticResource MonoFontFamily}">
+                                                        <Run Text="{Binding Width}" />
+                                                        <Run Text=" × " />
+                                                        <Run Text="{Binding Height}" />
+                                                        <Run Text=" px" />
+                                                    </TextBlock>
+                                                </StackPanel>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </Grid>
+
+                        <!-- Target Actions Card -->
+                        <Border Grid.Row="2" Classes="apple-card" Padding="12"
+                                IsVisible="{Binding HasSelectedImageTarget}">
+                            <StackPanel Spacing="9">
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6" IsEnabled="{Binding !IsRunning}">
+                                    <TextBox x:Name="TargetNameBox"
+                                             Text="{Binding SelectedImageTargetName}"
+                                             PlaceholderText="目标名称（回车改名）"
+                                             KeyDown="OnTargetNameKeyDown" />
+                                    <Button Grid.Column="1" Classes="apple-secondary"
+                                            Command="{Binding RenameSelectedImageTargetCommand}"
+                                            Content="改名" />
+                                </Grid>
+
+                                <Grid ColumnDefinitions="*,*" ColumnSpacing="6" IsEnabled="{Binding !IsRunning}">
+                                    <Button Classes="apple-primary" HorizontalAlignment="Stretch"
+                                            Command="{Binding AddSelectedImageRuleCommand}"
+                                            Content="添加到当前套装" />
+                                    <Button Grid.Column="1" Classes="apple-tinted" HorizontalAlignment="Stretch"
+                                            Command="{Binding AddSelectedNoblePhantasmRuleCommand}"
+                                            Content="添加为宝具卡" />
+                                </Grid>
+
+                                <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
+                                    <Button Classes="apple-secondary" HorizontalAlignment="Stretch"
+                                            Command="{Binding TestSelectedImageMatchCommand}"
+                                            Content="测试匹配" />
+                                    <Button Grid.Column="1" Classes="apple-danger-tinted" HorizontalAlignment="Stretch"
+                                            Command="{Binding DeleteSelectedImageTargetCommand}"
+                                            IsEnabled="{Binding !IsRunning}"
+                                            ToolTip.Tip="删除图片文件并移除全部套装中的引用"
+                                            Content="删除素材" />
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+
+                    <!-- Tab 2: Run Logs -->
+                    <Grid Grid.Row="1" IsVisible="{Binding IsLogsTabActive}"
+                          RowDefinitions="Auto,*" RowSpacing="10">
+                        <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6" VerticalAlignment="Center">
+                            <StackPanel Spacing="2">
+                                <TextBlock Text="运行记录" FontWeight="SemiBold" FontSize="13.5" />
+                                <TextBlock Text="自动同步写入本地日志文件" Classes="caption" />
+                            </StackPanel>
+                            <Button Grid.Column="1" Classes="apple-secondary" Padding="9,5" FontSize="12"
+                                    Command="{Binding OpenLogsFolderCommand}" Content="打开目录" />
+                            <Button Grid.Column="2" Classes="apple-ghost" Padding="9,5" FontSize="12"
+                                    Command="{Binding ClearLogsCommand}" Content="清空" />
+                        </Grid>
+
+                        <Border Grid.Row="1" Classes="apple-card" Padding="6">
+                            <Grid>
+                                <TextBlock IsVisible="{Binding !HasLogs}"
+                                           Text="暂无运行记录"
+                                           Classes="muted"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                <ListBox Classes="log-list"
+                                         IsVisible="{Binding HasLogs}"
+                                         ItemsSource="{Binding Logs}">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding}"
+                                                       FontFamily="{StaticResource MonoFontFamily}"
+                                                       FontSize="11.5"
+                                                       LineHeight="17"
+                                                       Foreground="{DynamicResource TextPrimaryBrush}"
+                                                       TextWrapping="Wrap" />
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                            </Grid>
+                        </Border>
+                    </Grid>
                 </Grid>
             </Border>
         </Grid>
     </Grid>
+
+    <!-- Full-window Seamless Vector Path Splash Overlay -->
+    <controls:SplashOverlay x:Name="Splash" />
+    </Panel>
 </Window>

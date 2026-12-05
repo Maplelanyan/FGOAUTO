@@ -1,0 +1,510 @@
+using System.Diagnostics;
+using System.Globalization;
+using Avalonia;
+using Avalonia.Media.Imaging;
+using Avalonia.Styling;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using FgoAuto.Controls;
+using FgoAuto.Models;
+using FgoAuto.Services;
+
+namespace FgoAuto.ViewModels;
+
+public partial class MainViewModel
+{
+    private bool _syncingRuleEditor;
+    private bool _loadingUiSettings;
+    private CancellationTokenSource? _autoSaveCts;
+    private (int Left, int Top, int Width, int Height)? _pendingSelection;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsRulesTabActive), nameof(IsTargetsTabActive), nameof(IsLogsTabActive))]
+    public partial int ActiveSidebarTab { get; set; }
+
+    [ObservableProperty]
+    public partial bool IsSidebarVisible { get; set; } = true;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ThemeTooltip))]
+    public partial bool IsDarkTheme { get; set; }
+
+    [ObservableProperty]
+    public partial bool ShowSplashAnimation { get; set; } = true;
+
+    public event Action? ReplaySplashRequested;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SaveButtonText))]
+    public partial bool HasUnsavedChanges { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SaveButtonText))]
+    public partial bool IsAutoSaving { get; set; }
+
+    [ObservableProperty]
+    public partial double SelectedRuleThresholdValue { get; set; } = DefaultMatchThreshold;
+
+    [ObservableProperty]
+    public partial bool SelectedRuleIsEnabled { get; set; } = true;
+
+    [ObservableProperty]
+    public partial string SelectedRuleTargetName { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DisplayedPreviewImage), nameof(PreviewStatusText), nameof(IsPreviewFrozen), nameof(HasPreviewImage))]
+    public partial bool HasPendingSelection { get; set; }
+
+    [ObservableProperty]
+    public partial string PendingTargetName { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string PendingSelectionSummary { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasMatchOverlay), nameof(DisplayedPreviewImage), nameof(PreviewStatusText), nameof(IsPreviewFrozen), nameof(HasPreviewImage))]
+    public partial IReadOnlyList<PreviewMatchOverlay>? PreviewMatchOverlays { get; set; }
+
+    [ObservableProperty]
+    public partial string MatchOverlaySummary { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial bool IsRenamingRuleSet { get; set; }
+
+    public bool IsRulesTabActive => ActiveSidebarTab == 0;
+    public bool IsTargetsTabActive => ActiveSidebarTab == 1;
+    public bool IsLogsTabActive => ActiveSidebarTab == 2;
+    public bool HasMatchOverlay => PreviewMatchOverlays is { Count: > 0 };
+    public bool IsPreviewFrozen => IsSelectingTemplate || HasPendingSelection || HasMatchOverlay;
+    public bool HasPreviewImage => DisplayedPreviewImage is not null;
+    public bool HasSelectedClickRule => SelectedClickRule is not null;
+    public bool HasSelectedImageTarget => SelectedImageTarget is not null;
+    public bool IsDeviceReady => SelectedDevice is { IsReady: true };
+    public bool HasClickRules => ClickRules.Count > 0;
+    public bool HasImageTargets => ImageTargets.Count > 0;
+    public bool HasLogs => Logs.Count > 0;
+    public string SaveButtonText => IsAutoSaving ? "保存中…" : HasUnsavedChanges ? "保存更改" : "已保存";
+    public string ThemeTooltip => IsDarkTheme ? "切换浅色外观" : "切换深色外观";
+    public string ActiveRuleSetSummary => SelectedRuleSet is { } set ? $"{set.Name} · {set.Rules.Count} 条规则" : "未选择套装";
+
+    private string UiSettingsPath => Path.Combine(_localDirectory, "ui-settings.json");
+
+    private void LoadUiSettings()
+    {
+        _loadingUiSettings = true;
+        try
+        {
+            var settings = UiSettingsStorage.Load(UiSettingsPath);
+            IsDarkTheme = settings.IsDarkTheme;
+            IsSidebarVisible = settings.IsSidebarVisible;
+            ActiveSidebarTab = settings.ActiveSidebarTab;
+            ShowSplashAnimation = !settings.DisableSplashAnimation;
+        }
+        finally
+        {
+            _loadingUiSettings = false;
+        }
+    }
+
+    private void SaveUiSettings()
+    {
+        if (_loadingUiSettings)
+            return;
+        UiSettingsStorage.Save(UiSettingsPath, new UiSettings(IsDarkTheme, IsSidebarVisible, ActiveSidebarTab, !ShowSplashAnimation));
+    }
+
+    partial void OnActiveSidebarTabChanged(int value) => SaveUiSettings();
+    partial void OnIsSidebarVisibleChanged(bool value) => SaveUiSettings();
+    partial void OnIsDarkThemeChanged(bool value) => SaveUiSettings();
+    partial void OnShowSplashAnimationChanged(bool value) => SaveUiSettings();
+
+    [RelayCommand]
+    private void ReplaySplash() => ReplaySplashRequested?.Invoke();
+
+    [RelayCommand]
+    private void SelectSidebarTab(string? tabIndex)
+    {
+        if (int.TryParse(tabIndex, NumberStyles.Integer, CultureInfo.InvariantCulture, out var index) && index is >= 0 and <= 2)
+        {
+            ActiveSidebarTab = index;
+            if (!IsSidebarVisible)
+                IsSidebarVisible = true;
+        }
+    }
+
+    [RelayCommand]
+    private void ToggleSidebar() => IsSidebarVisible = !IsSidebarVisible;
+
+    [RelayCommand]
+    private void ToggleTheme()
+    {
+        IsDarkTheme = !IsDarkTheme;
+        if (Application.Current is { } app)
+            app.RequestedThemeVariant = IsDarkTheme ? ThemeVariant.Dark : ThemeVariant.Light;
+    }
+
+    [RelayCommand]
+    private void BeginRenameRuleSet()
+    {
+        if (IsRunning || SelectedRuleSet is null)
+            return;
+        SelectedRuleSetName = SelectedRuleSet.Name;
+        IsRenamingRuleSet = true;
+    }
+
+    [RelayCommand]
+    private void CancelRenameRuleSet()
+    {
+        IsRenamingRuleSet = false;
+        if (SelectedRuleSet is not null)
+            SelectedRuleSetName = SelectedRuleSet.Name;
+    }
+
+    [RelayCommand]
+    private void ClearSelectedRuleTriggerLimit()
+    {
+        if (IsRunning || SelectedClickRule is null)
+            return;
+        SelectedRuleTriggerLimit = string.Empty;
+    }
+
+    [RelayCommand]
+    private void RenameSelectedRuleTarget()
+    {
+        if (IsRunning || SelectedClickRule is not { } rule)
+            return;
+        RenameImageTargetCore(rule.Target, SelectedRuleTargetName);
+    }
+
+    [RelayCommand]
+    private void ToggleRuleEnabled(ImageClickRule? rule)
+    {
+        if (IsRunning || rule is null)
+            return;
+        rule.SetEnabled(!rule.IsEnabled);
+        if (ReferenceEquals(rule, SelectedClickRule))
+        {
+            _syncingRuleEditor = true;
+            try { SelectedRuleIsEnabled = rule.IsEnabled; }
+            finally { _syncingRuleEditor = false; }
+        }
+        MarkUnsavedChanges();
+        StatusText = rule.IsEnabled
+            ? $"已启用规则“{rule.Target.Name}”。"
+            : $"已停用规则“{rule.Target.Name}”（执行时跳过）。";
+    }
+
+    [RelayCommand]
+    private async Task TestSelectedClickRuleMatchAsync()
+    {
+        if (SelectedClickRule is not { } rule)
+            return;
+        await TestImageTargetMatchCoreAsync(rule.Target, rule);
+    }
+
+    [RelayCommand]
+    private void ClearMatchOverlay()
+    {
+        if (PreviewMatchOverlays is null && string.IsNullOrEmpty(MatchOverlaySummary))
+            return;
+        PreviewMatchOverlays = null;
+        MatchOverlaySummary = string.Empty;
+        _previewFpsClock.Restart();
+        _previewFramesInPeriod = 0;
+    }
+
+    [RelayCommand]
+    private void ConfirmPendingSelectionAddRule() => CommitPendingSelection(addToRuleSet: true, asNoblePhantasm: false);
+
+    [RelayCommand]
+    private void ConfirmPendingSelectionAddNoble() => CommitPendingSelection(addToRuleSet: true, asNoblePhantasm: true);
+
+    [RelayCommand]
+    private void ConfirmPendingSelectionLibraryOnly() => CommitPendingSelection(addToRuleSet: false, asNoblePhantasm: false);
+
+    [RelayCommand]
+    private void CancelPendingSelection()
+    {
+        _pendingSelection = null;
+        HasPendingSelection = false;
+        PendingTargetName = string.Empty;
+        PendingSelectionSummary = string.Empty;
+        IsSelectingTemplate = false;
+        TemplateSelectionHint = "点“框选目标”后，在预览画面上拖出按钮或图标。";
+        StatusText = "已取消框选，恢复实时预览。";
+    }
+
+    [RelayCommand]
+    private void ReselectPendingSelection()
+    {
+        if (IsRunning || _latestScreenshot is null)
+            return;
+        ClearMatchOverlay();
+        _pendingSelection = null;
+        HasPendingSelection = false;
+        PendingTargetName = string.Empty;
+        PendingSelectionSummary = string.Empty;
+        IsSelectingTemplate = true;
+        TemplateSelectionHint = "在预览图上按住鼠标拖出目标区域。";
+        StatusText = "请重新框选图片目标。";
+    }
+
+    private void CommitPendingSelection(bool addToRuleSet, bool asNoblePhantasm)
+    {
+        if (_pendingSelection is not { } region || _latestScreenshot is null)
+        {
+            CancelPendingSelection();
+            return;
+        }
+
+        var customName = PendingTargetName.Trim();
+        if (customName.Length > 40)
+        {
+            StatusText = "目标名称不能超过 40 个字符。";
+            return;
+        }
+
+        try
+        {
+            var nextIndex = ImageTargets
+                .Select(target => int.TryParse(target.Id.AsSpan("target_".Length), out var index) ? index : 0)
+                .DefaultIfEmpty(0)
+                .Max() + 1;
+            var id = $"target_{nextIndex:D3}";
+            var path = Path.Combine(_templateDirectory, $"{id}.png");
+            _imageMatcher.SaveTemplate(_latestScreenshot, region.Left, region.Top, region.Width, region.Height, path);
+            var target = new ImageMatchTarget(id, path, region.Width, region.Height, new Bitmap(path),
+                string.IsNullOrEmpty(customName) ? null : customName);
+            File.WriteAllText(GetTargetNamePath(path), target.Name);
+            ImageTargets.Add(target);
+            SelectedImageTarget = target;
+
+            _pendingSelection = null;
+            HasPendingSelection = false;
+            PendingTargetName = string.Empty;
+            PendingSelectionSummary = string.Empty;
+
+            if (addToRuleSet)
+            {
+                var rule = new ImageClickRule(target, DefaultMatchThreshold,
+                    isNoblePhantasm: asNoblePhantasm ? true : null);
+                ClickRules.Add(rule);
+                SelectedClickRule = rule;
+                ActiveSidebarTab = 0;
+                MarkUnsavedChanges();
+                StatusText = asNoblePhantasm
+                    ? $"已创建“{target.Name}”并作为宝具卡加入当前套装。"
+                    : $"已创建“{target.Name}”并加入套装“{SelectedRuleSet?.Name}”。";
+            }
+            else
+            {
+                ActiveSidebarTab = 1;
+                StatusText = $"已保存到图片目标库：{target.Display}";
+            }
+
+            TemplateSelectionHint = $"已保存 {target.Display}。";
+            AddLog(StatusText);
+            NotifyCollectionEmptyStates();
+        }
+        catch (Exception exception)
+        {
+            StatusText = exception.Message;
+            TemplateSelectionHint = StatusText;
+            AddLog(exception.Message);
+        }
+    }
+
+    [RelayCommand]
+    private void ClearLogs()
+    {
+        Logs.Clear();
+        OnPropertyChanged(nameof(HasLogs));
+        StatusText = "已清空当前界面日志显示（磁盘日志文件保留）。";
+    }
+
+    [RelayCommand]
+    private void OpenLogsFolder()
+    {
+        var logsDir = Path.Combine(_localDirectory, "logs");
+        OpenDirectoryInExplorer(logsDir);
+    }
+
+    [RelayCommand]
+    private void OpenConfigFolder() => OpenDirectoryInExplorer(_localDirectory);
+
+    private void OpenDirectoryInExplorer(string path)
+    {
+        try
+        {
+            Directory.CreateDirectory(path);
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = path,
+                UseShellExecute = true
+            });
+        }
+        catch (Exception exception)
+        {
+            StatusText = $"无法打开目录：{exception.Message}";
+            AddLog(StatusText);
+        }
+    }
+
+    private void MarkUnsavedChanges()
+    {
+        HasUnsavedChanges = true;
+        OnPropertyChanged(nameof(ActiveRuleSetSummary));
+        OnPropertyChanged(nameof(HasClickRules));
+        ScheduleAutoSave();
+    }
+
+    private void ScheduleAutoSave()
+    {
+        if (SelectedRuleSet is null || RuleSets.Count == 0)
+            return;
+        _autoSaveCts?.Cancel();
+        _autoSaveCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _autoSaveCts = cts;
+        _ = AutoSaveAfterDelayAsync(cts.Token);
+    }
+
+    private async Task AutoSaveAfterDelayAsync(CancellationToken token)
+    {
+        try
+        {
+            await Task.Delay(600, token);
+            if (SelectedRuleSet is null || RuleSets.Count == 0)
+                return;
+            IsAutoSaving = true;
+            var snapshot = RuleSetStorage.Snapshot(RuleSets, SelectedRuleSet.Id);
+            await Task.Run(() => RuleSetStorage.Save(_rulesPath, snapshot), token);
+            if (!token.IsCancellationRequested)
+                HasUnsavedChanges = false;
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception exception)
+        {
+            AddLog($"自动保存套装失败：{exception.Message}");
+        }
+        finally
+        {
+            IsAutoSaving = false;
+        }
+    }
+
+    private void FlushPendingSave()
+    {
+        _autoSaveCts?.Cancel();
+        if (!HasUnsavedChanges || SelectedRuleSet is null || RuleSets.Count == 0)
+            return;
+        try
+        {
+            var snapshot = RuleSetStorage.Snapshot(RuleSets, SelectedRuleSet.Id);
+            RuleSetStorage.Save(_rulesPath, snapshot);
+            HasUnsavedChanges = false;
+        }
+        catch (Exception exception)
+        {
+            AddLog($"保存套装失败：{exception.Message}");
+        }
+    }
+
+    private void NotifyCollectionEmptyStates()
+    {
+        OnPropertyChanged(nameof(HasClickRules));
+        OnPropertyChanged(nameof(HasImageTargets));
+        OnPropertyChanged(nameof(HasLogs));
+        OnPropertyChanged(nameof(ActiveRuleSetSummary));
+    }
+
+    partial void OnSelectedRuleIsEnabledChanged(bool value)
+    {
+        if (_syncingRuleEditor || IsRunning || SelectedClickRule is not { } rule)
+            return;
+        if (rule.IsEnabled == value)
+            return;
+        rule.SetEnabled(value);
+        MarkUnsavedChanges();
+        StatusText = value
+            ? $"已启用规则“{rule.Target.Name}”。"
+            : $"已停用规则“{rule.Target.Name}”（执行时跳过）。";
+    }
+
+    partial void OnSelectedRuleThresholdValueChanged(double value)
+    {
+        if (_syncingRuleEditor)
+            return;
+        var rounded = Math.Clamp(Math.Round(value, 2), 0.50, 0.99);
+        _syncingRuleEditor = true;
+        try
+        {
+            SelectedRuleThreshold = rounded.ToString("0.00", CultureInfo.InvariantCulture);
+        }
+        finally
+        {
+            _syncingRuleEditor = false;
+        }
+        TryAutoApplySelectedRuleSettings();
+    }
+
+    partial void OnSelectedRuleThresholdChanged(string value)
+    {
+        if (_syncingRuleEditor)
+            return;
+        if (!TryParseThreshold(value, out var parsed))
+            return;
+        _syncingRuleEditor = true;
+        try
+        {
+            SelectedRuleThresholdValue = parsed;
+        }
+        finally
+        {
+            _syncingRuleEditor = false;
+        }
+        TryAutoApplySelectedRuleSettings();
+    }
+
+    partial void OnSelectedRuleTriggerLimitChanged(string value)
+    {
+        if (_syncingRuleEditor)
+            return;
+        TryAutoApplySelectedRuleSettings();
+    }
+
+    partial void OnSelectedRuleModeIndexChanged(int value)
+    {
+        if (_syncingRuleEditor)
+            return;
+        TryAutoApplySelectedRuleSettings();
+    }
+
+    private void TryAutoApplySelectedRuleSettings()
+    {
+        if (IsRunning || SelectedClickRule is not { } rule)
+            return;
+        if (!TryParseThreshold(SelectedRuleThreshold, out var threshold))
+            return;
+        if (!ClickRuleStorage.TryParseTriggerLimit(SelectedRuleTriggerLimit, out var triggerLimit))
+            return;
+        if (SelectedRuleModeIndex < 0 || SelectedRuleModeIndex >= RuleModeNames.Count)
+            return;
+
+        var isCommandCard = SelectedRuleModeIndex == 2;
+        var preferTopmost = SelectedRuleModeIndex == 1;
+        var isNoble = SelectedRuleModeIndex == 3;
+        var delayTrigger = SelectedRuleModeIndex == DelayedRuleModeIndex;
+
+        if (Math.Abs(rule.Threshold - threshold) < 0.0001
+            && rule.MaxTriggerCount == triggerLimit
+            && rule.IsCommandCard == isCommandCard
+            && rule.PreferTopmostMatch == preferTopmost
+            && rule.IsNoblePhantasm == isNoble
+            && rule.DelayTrigger == delayTrigger)
+            return;
+
+        rule.UpdateSettings(threshold, triggerLimit, isCommandCard, preferTopmost, isNoble, delayTrigger);
+        MarkUnsavedChanges();
+    }
+}
