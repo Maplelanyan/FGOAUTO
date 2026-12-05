@@ -71,6 +71,19 @@ public partial class MainViewModel
     [ObservableProperty]
     public partial bool IsRenamingRuleSet { get; set; }
 
+    [ObservableProperty]
+    public partial bool IsConfirmingDeleteRuleSet { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanRunAdbAction))]
+    public partial bool IsAdbBusy { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasRuleValidationError))]
+    public partial string RuleValidationError { get; set; } = string.Empty;
+
+    public event Action? RenameRuleSetFocusRequested;
+
     public bool IsRulesTabActive => ActiveSidebarTab == 0;
     public bool IsTargetsTabActive => ActiveSidebarTab == 1;
     public bool IsLogsTabActive => ActiveSidebarTab == 2;
@@ -80,12 +93,15 @@ public partial class MainViewModel
     public bool HasSelectedClickRule => SelectedClickRule is not null;
     public bool HasSelectedImageTarget => SelectedImageTarget is not null;
     public bool IsDeviceReady => SelectedDevice is { IsReady: true };
+    public bool CanRunAdbAction => !IsRunning && !IsAdbBusy;
+    public bool HasRuleValidationError => !string.IsNullOrEmpty(RuleValidationError);
     public bool HasClickRules => ClickRules.Count > 0;
     public bool HasImageTargets => ImageTargets.Count > 0;
     public bool HasLogs => Logs.Count > 0;
     public string SaveButtonText => IsAutoSaving ? "保存中…" : HasUnsavedChanges ? "保存更改" : "已保存";
     public string ThemeTooltip => IsDarkTheme ? "切换浅色外观" : "切换深色外观";
     public string ActiveRuleSetSummary => SelectedRuleSet is { } set ? $"{set.Name} · {set.Rules.Count} 条规则" : "未选择套装";
+    public string DeleteRuleSetConfirmText => SelectedRuleSet is { } set ? $"确定删除套装“{set.Name}”？" : "确定删除当前套装？";
 
     private string UiSettingsPath => Path.Combine(_localDirectory, "ui-settings.json");
 
@@ -148,8 +164,10 @@ public partial class MainViewModel
     {
         if (IsRunning || SelectedRuleSet is null)
             return;
+        IsConfirmingDeleteRuleSet = false;
         SelectedRuleSetName = SelectedRuleSet.Name;
         IsRenamingRuleSet = true;
+        RenameRuleSetFocusRequested?.Invoke();
     }
 
     [RelayCommand]
@@ -158,6 +176,34 @@ public partial class MainViewModel
         IsRenamingRuleSet = false;
         if (SelectedRuleSet is not null)
             SelectedRuleSetName = SelectedRuleSet.Name;
+    }
+
+    [RelayCommand]
+    private void BeginDeleteRuleSet()
+    {
+        if (IsRunning || SelectedRuleSet is null)
+            return;
+        if (RuleSets.Count <= 1)
+        {
+            StatusText = "至少保留一套规则；可以先新建套装，再删除这一套。";
+            return;
+        }
+        IsRenamingRuleSet = false;
+        OnPropertyChanged(nameof(DeleteRuleSetConfirmText));
+        IsConfirmingDeleteRuleSet = true;
+    }
+
+    [RelayCommand]
+    private void CancelDeleteRuleSet()
+    {
+        IsConfirmingDeleteRuleSet = false;
+    }
+
+    [RelayCommand]
+    private void ConfirmDeleteRuleSet()
+    {
+        IsConfirmingDeleteRuleSet = false;
+        DeleteRuleSet();
     }
 
     [RelayCommand]
@@ -416,6 +462,16 @@ public partial class MainViewModel
         OnPropertyChanged(nameof(HasImageTargets));
         OnPropertyChanged(nameof(HasLogs));
         OnPropertyChanged(nameof(ActiveRuleSetSummary));
+        SyncTargetInRuleSetFlags();
+    }
+
+    private void SyncTargetInRuleSetFlags()
+    {
+        var idsInSet = ClickRules
+            .Select(rule => rule.Target.Id)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var target in ImageTargets)
+            target.SetInCurrentRuleSet(idsInSet.Contains(target.Id));
     }
 
     partial void OnSelectedRuleIsEnabledChanged(bool value)
@@ -452,16 +508,17 @@ public partial class MainViewModel
     {
         if (_syncingRuleEditor)
             return;
-        if (!TryParseThreshold(value, out var parsed))
-            return;
-        _syncingRuleEditor = true;
-        try
+        if (TryParseThreshold(value, out var parsed))
         {
-            SelectedRuleThresholdValue = parsed;
-        }
-        finally
-        {
-            _syncingRuleEditor = false;
+            _syncingRuleEditor = true;
+            try
+            {
+                SelectedRuleThresholdValue = parsed;
+            }
+            finally
+            {
+                _syncingRuleEditor = false;
+            }
         }
         TryAutoApplySelectedRuleSettings();
     }
@@ -483,11 +540,21 @@ public partial class MainViewModel
     private void TryAutoApplySelectedRuleSettings()
     {
         if (IsRunning || SelectedClickRule is not { } rule)
+        {
+            RuleValidationError = string.Empty;
             return;
+        }
         if (!TryParseThreshold(SelectedRuleThreshold, out var threshold))
+        {
+            RuleValidationError = "匹配阈值需在 0.50 到 0.99 之间，当前修改尚未生效。";
             return;
+        }
         if (!ClickRuleStorage.TryParseTriggerLimit(SelectedRuleTriggerLimit, out var triggerLimit))
+        {
+            RuleValidationError = "次数上限需为正整数（或留空表示无限次），当前修改尚未生效。";
             return;
+        }
+        RuleValidationError = string.Empty;
         if (SelectedRuleModeIndex < 0 || SelectedRuleModeIndex >= RuleModeNames.Count)
             return;
 

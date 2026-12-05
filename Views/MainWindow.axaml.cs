@@ -1,6 +1,8 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
 using FgoAuto.Controls;
 using FgoAuto.ViewModels;
 
@@ -21,10 +23,16 @@ public partial class MainWindow : Window
     private void OnDataContextChanged(object? sender, EventArgs e)
     {
         if (_boundViewModel is not null)
+        {
             _boundViewModel.ReplaySplashRequested -= OnReplaySplashRequested;
+            _boundViewModel.RenameRuleSetFocusRequested -= OnRenameRuleSetFocusRequested;
+        }
         _boundViewModel = DataContext as MainViewModel;
         if (_boundViewModel is not null)
+        {
             _boundViewModel.ReplaySplashRequested += OnReplaySplashRequested;
+            _boundViewModel.RenameRuleSetFocusRequested += OnRenameRuleSetFocusRequested;
+        }
     }
 
     private void OnWindowOpened(object? sender, EventArgs e)
@@ -36,13 +44,37 @@ public partial class MainWindow : Window
     private void OnWindowClosed(object? sender, EventArgs e)
     {
         if (_boundViewModel is not null)
+        {
             _boundViewModel.ReplaySplashRequested -= OnReplaySplashRequested;
+            _boundViewModel.RenameRuleSetFocusRequested -= OnRenameRuleSetFocusRequested;
+        }
     }
 
     private void OnReplaySplashRequested()
     {
         SettingsButton.Flyout?.Hide();
         Splash.Play();
+    }
+
+    private void OnRenameRuleSetFocusRequested()
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            RuleSetNameBox.Focus();
+            RuleSetNameBox.SelectAll();
+        }, DispatcherPriority.Input);
+    }
+
+    private void OnCancelDeleteTargetClick(object? sender, RoutedEventArgs e)
+    {
+        DeleteTargetButton.Flyout?.Hide();
+    }
+
+    private void OnConfirmDeleteTargetClick(object? sender, RoutedEventArgs e)
+    {
+        DeleteTargetButton.Flyout?.Hide();
+        if (DataContext is MainViewModel viewModel)
+            viewModel.DeleteSelectedImageTargetCommand.Execute(null);
     }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
@@ -60,6 +92,51 @@ public partial class MainWindow : Window
             e.Handled = true;
             return;
         }
+
+        if (DataContext is MainViewModel viewModel)
+        {
+            if (e.Key == Key.S && e.KeyModifiers.HasFlag(KeyModifiers.Control))
+            {
+                viewModel.SaveRulesCommand.Execute(null);
+                e.Handled = true;
+                return;
+            }
+
+            if (e.Key == Key.Escape)
+            {
+                if (viewModel.IsRenamingRuleSet)
+                {
+                    viewModel.CancelRenameRuleSetCommand.Execute(null);
+                    e.Handled = true;
+                    return;
+                }
+                if (viewModel.IsConfirmingDeleteRuleSet)
+                {
+                    viewModel.CancelDeleteRuleSetCommand.Execute(null);
+                    e.Handled = true;
+                    return;
+                }
+                if (viewModel.IsSelectingTemplate)
+                {
+                    viewModel.CancelTemplateSelectionCommand.Execute(null);
+                    e.Handled = true;
+                    return;
+                }
+                if (viewModel.HasPendingSelection)
+                {
+                    viewModel.CancelPendingSelectionCommand.Execute(null);
+                    e.Handled = true;
+                    return;
+                }
+                if (viewModel.HasMatchOverlay)
+                {
+                    viewModel.ClearMatchOverlayCommand.Execute(null);
+                    e.Handled = true;
+                    return;
+                }
+            }
+        }
+
         base.OnKeyDown(e);
     }
 

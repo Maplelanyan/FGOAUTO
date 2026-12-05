@@ -73,7 +73,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     public partial bool IsSelectingTemplate { get; set; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(AutomationStateText), nameof(StartRunButtonText))]
+    [NotifyPropertyChangedFor(nameof(AutomationStateText), nameof(StartRunButtonText), nameof(CanRunAdbAction))]
     public partial bool IsRunning { get; set; }
 
     [ObservableProperty]
@@ -136,11 +136,13 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     private async Task RefreshDevicesAsync()
     {
+        if (IsRunning || IsAdbBusy)
+            return;
+        IsAdbBusy = true;
         try
         {
             StatusText = "正在扫描设备并自动连接本机模拟器…";
-            if (!IsRunning)
-                await _adb.ResetCaptureConnectionAsync();
+            await _adb.ResetCaptureConnectionAsync();
             var autoConnected = await _adb.AutoConnectLocalDevicesAsync(AdbPath);
             var found = await _adb.ListDevicesAsync(AdbPath);
             Devices.Clear();
@@ -166,6 +168,10 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             StatusText = exception.Message;
             AddLog(exception.Message);
         }
+        finally
+        {
+            IsAdbBusy = false;
+        }
     }
 
     [RelayCommand]
@@ -176,11 +182,15 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             StatusText = "自动执行进行中，请先停止后再手动截图。";
             return;
         }
+        if (IsAdbBusy)
+            return;
         if (!TryGetReadyDevice(out var device))
             return;
 
+        IsAdbBusy = true;
         try
         {
+            StatusText = "正在读取屏幕截图…";
             var bytes = await _adb.CaptureScreenshotAsync(AdbPath, device.Serial);
             UpdatePreview(bytes);
             StatusText = "截图已更新。可以框选图片目标。";
@@ -193,6 +203,10 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             StatusText = exception.Message;
             AddLog(exception.Message);
         }
+        finally
+        {
+            IsAdbBusy = false;
+        }
     }
 
     [RelayCommand]
@@ -203,11 +217,15 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             StatusText = "请先停止自动执行，再框选图片目标。";
             return;
         }
+        if (IsAdbBusy)
+            return;
         if (!TryGetReadyDevice(out var device))
             return;
 
+        IsAdbBusy = true;
         try
         {
+            StatusText = "正在截取原始分辨率画面…";
             ClearMatchOverlay();
             _pendingSelection = null;
             HasPendingSelection = false;
@@ -215,12 +233,16 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             UpdatePreview(bytes);
             IsSelectingTemplate = true;
             TemplateSelectionHint = "在预览图上按住鼠标拖出目标区域，松开后可直接命名并加入套装。";
-            StatusText = "请在预览画面中拖动框选图片目标。";
+            StatusText = "请在预览画面中拖动框选图片目标（按 Esc 可取消）。";
         }
         catch (Exception exception)
         {
             StatusText = exception.Message;
             AddLog(exception.Message);
+        }
+        finally
+        {
+            IsAdbBusy = false;
         }
     }
 
@@ -302,6 +324,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             ReplaceRuleTarget(replacement);
             if (SelectedClickRule?.Target.Id.Equals(replacement.Id, StringComparison.OrdinalIgnoreCase) == true)
                 SelectedRuleTargetName = replacement.Name;
+            SyncTargetInRuleSetFlags();
             StatusText = $"图片目标已改名为“{name}”。";
         }
         catch (Exception exception)
@@ -364,11 +387,15 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             StatusText = "自动执行进行中，请先停止后再测试匹配。";
             return;
         }
+        if (IsAdbBusy)
+            return;
         if (!TryGetReadyDevice(out var device))
             return;
 
+        IsAdbBusy = true;
         try
         {
+            StatusText = $"正在抓取画面并测试匹配“{target.Name}”…";
             var bytes = await _adb.CaptureScreenshotAsync(AdbPath, device.Serial);
             UpdatePreview(bytes);
             var rule = ruleOverride ?? ClickRules.FirstOrDefault(item => item.Target.Id.Equals(target.Id, StringComparison.OrdinalIgnoreCase));
@@ -433,6 +460,10 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             StatusText = exception.Message;
             AddLog(exception.Message);
         }
+        finally
+        {
+            IsAdbBusy = false;
+        }
     }
 
     [RelayCommand]
@@ -470,6 +501,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         ClickRules.Add(rule);
         SelectedClickRule = rule;
         MarkUnsavedChanges();
+        SyncTargetInRuleSetFlags();
         ActiveSidebarTab = 0;
         StatusText = $"已将“{target.Name}”添加到套装“{SelectedRuleSet?.Name}”。";
     }
@@ -487,6 +519,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         ClickRules.Remove(rule);
         SelectedClickRule = ClickRules.FirstOrDefault();
         MarkUnsavedChanges();
+        SyncTargetInRuleSetFlags();
         StatusText = $"已移除“{rule.Target.Name}”自动点击规则。";
     }
 
@@ -610,6 +643,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         if (IsPreviewFrozen)
             CancelPendingSelection();
         IsRenamingRuleSet = false;
+        IsConfirmingDeleteRuleSet = false;
         FlushPendingSave();
 
         _runCancellation = new CancellationTokenSource();
@@ -1116,6 +1150,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         _syncingRuleEditor = true;
         try
         {
+            RuleValidationError = string.Empty;
             var threshold = newValue?.Threshold ?? DefaultMatchThreshold;
             SelectedRuleThresholdValue = threshold;
             SelectedRuleThreshold = threshold.ToString("0.00", CultureInfo.InvariantCulture);

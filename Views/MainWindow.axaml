@@ -51,7 +51,7 @@
 
                     <Button Classes="apple-icon"
                             Command="{Binding RefreshDevicesCommand}"
-                            IsEnabled="{Binding !IsRunning}"
+                            IsEnabled="{Binding CanRunAdbAction}"
                             ToolTip.Tip="刷新设备并自动扫描连接本地模拟器">
                         <PathIcon Classes="icon-sm"
                                   Data="M17.65 6.35A7.958 7.958 0 0012 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0112 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z" />
@@ -233,7 +233,7 @@
                                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                                     <Button Classes="apple-primary"
                                             Command="{Binding SelectTemplateCommand}"
-                                            IsEnabled="{Binding !IsRunning}"
+                                            IsEnabled="{Binding CanRunAdbAction}"
                                             IsVisible="{Binding !IsPreviewFrozen}"
                                             Padding="12,5" FontSize="12">
                                         <StackPanel Orientation="Horizontal" Spacing="5">
@@ -255,7 +255,7 @@
 
                                     <Button Classes="stage-btn"
                                             Command="{Binding CaptureScreenshotCommand}"
-                                            IsEnabled="{Binding !IsRunning}"
+                                            IsEnabled="{Binding CanRunAdbAction}"
                                             IsVisible="{Binding !IsPreviewFrozen}"
                                             ToolTip.Tip="读取一帧原始分辨率截图">
                                         <StackPanel Orientation="Horizontal" Spacing="5">
@@ -454,7 +454,7 @@
                                         <MenuItem Header="复制当前套装" Command="{Binding DuplicateRuleSetCommand}" />
                                         <MenuItem Header="重命名当前套装" Command="{Binding BeginRenameRuleSetCommand}" />
                                         <Separator />
-                                        <MenuItem Header="删除当前套装" Command="{Binding DeleteRuleSetCommand}" />
+                                        <MenuItem Header="删除当前套装" Command="{Binding BeginDeleteRuleSetCommand}" />
                                     </MenuFlyout>
                                 </Button.Flyout>
                             </Button>
@@ -472,20 +472,42 @@
                             </Button>
                         </Grid>
 
-                        <!-- Inline RuleSet Rename Bar -->
-                        <Border Grid.Row="1" Classes="apple-card" Padding="8"
-                                IsVisible="{Binding IsRenamingRuleSet}">
-                            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
-                                <TextBox x:Name="RuleSetNameBox"
-                                         Text="{Binding SelectedRuleSetName}"
-                                         PlaceholderText="输入套装新名称"
-                                         KeyDown="OnRuleSetNameKeyDown" />
-                                <Button Grid.Column="1" Classes="apple-primary" Padding="10,5" FontSize="12"
-                                        Command="{Binding RenameRuleSetCommand}" Content="确定" />
-                                <Button Grid.Column="2" Classes="apple-ghost" Padding="8,5" FontSize="12"
-                                        Command="{Binding CancelRenameRuleSetCommand}" Content="取消" />
-                            </Grid>
-                        </Border>
+                        <!-- Inline RuleSet Rename / Delete Confirm Bar -->
+                        <StackPanel Grid.Row="1" Spacing="8">
+                            <Border Classes="apple-card" Padding="8"
+                                    IsVisible="{Binding IsRenamingRuleSet}">
+                                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
+                                    <TextBox x:Name="RuleSetNameBox"
+                                             Text="{Binding SelectedRuleSetName}"
+                                             PlaceholderText="输入套装新名称"
+                                             KeyDown="OnRuleSetNameKeyDown" />
+                                    <Button Grid.Column="1" Classes="apple-primary" Padding="10,5" FontSize="12"
+                                            Command="{Binding RenameRuleSetCommand}" Content="确定" />
+                                    <Button Grid.Column="2" Classes="apple-ghost" Padding="8,5" FontSize="12"
+                                            Command="{Binding CancelRenameRuleSetCommand}" Content="取消" />
+                                </Grid>
+                            </Border>
+
+                            <Border Classes="apple-card" Padding="10"
+                                    BorderBrush="{DynamicResource DangerBrush}"
+                                    Background="{DynamicResource DangerSoftBgBrush}"
+                                    IsVisible="{Binding IsConfirmingDeleteRuleSet}">
+                                <StackPanel Spacing="8">
+                                    <TextBlock Text="{Binding DeleteRuleSetConfirmText}"
+                                               FontSize="12.5" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource DangerTextBrush}"
+                                               TextWrapping="Wrap" />
+                                    <TextBlock Text="仅删除当前套装规则配置，图片目标库中的素材会保留。"
+                                               Classes="caption" TextWrapping="Wrap" />
+                                    <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right">
+                                        <Button Classes="apple-secondary" Padding="10,4" FontSize="12"
+                                                Command="{Binding CancelDeleteRuleSetCommand}" Content="取消" />
+                                        <Button Classes="apple-danger" Padding="10,4" FontSize="12"
+                                                Command="{Binding ConfirmDeleteRuleSetCommand}" Content="确认删除" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
 
                         <!-- Rules List -->
                         <Grid Grid.Row="2">
@@ -497,7 +519,7 @@
                                                Classes="muted" TextAlignment="Center" TextWrapping="Wrap" />
                                     <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" Margin="0,4,0,0">
                                         <Button Classes="apple-primary" Command="{Binding SelectTemplateCommand}"
-                                                IsEnabled="{Binding !IsRunning}" Content="框选目标" />
+                                                IsEnabled="{Binding CanRunAdbAction}" Content="框选目标" />
                                         <Button Classes="apple-secondary" Command="{Binding SelectSidebarTabCommand}"
                                                 CommandParameter="1" Content="打开目标库" />
                                     </StackPanel>
@@ -614,7 +636,7 @@
                                     <Border Grid.Column="1" />
                                     <Button Grid.Column="2" Classes="apple-tinted" Padding="9,4" FontSize="12"
                                             Command="{Binding TestSelectedClickRuleMatchCommand}"
-                                            IsEnabled="{Binding !IsRunning}"
+                                            IsEnabled="{Binding CanRunAdbAction}"
                                             ToolTip.Tip="抓取当前画面测试此规则的匹配度，并在预览图上高亮标出命中框"
                                             Content="测试匹配" />
                                     <Button Grid.Column="3" Classes="apple-danger-tinted" Padding="8,4" FontSize="12"
@@ -668,6 +690,15 @@
                                     </Grid>
                                 </StackPanel>
 
+                                <Border CornerRadius="7" Padding="8,5"
+                                        Background="{DynamicResource DangerSoftBgBrush}"
+                                        IsVisible="{Binding HasRuleValidationError}">
+                                    <TextBlock Text="{Binding RuleValidationError}"
+                                               FontSize="11.5"
+                                               Foreground="{DynamicResource DangerTextBrush}"
+                                               TextWrapping="Wrap" />
+                                </Border>
+
                                 <TextBlock Text="修改即时生效并自动保存；关闭单条规则可临时跳过。"
                                            Classes="caption" TextWrapping="Wrap" />
                             </StackPanel>
@@ -684,7 +715,7 @@
                             </StackPanel>
                             <Button Grid.Column="1" Classes="apple-tinted"
                                     Command="{Binding SelectTemplateCommand}"
-                                    IsEnabled="{Binding !IsRunning}"
+                                    IsEnabled="{Binding CanRunAdbAction}"
                                     Content="+ 框选新目标" />
                         </Grid>
 
@@ -705,7 +736,7 @@
                                 <ListBox.ItemTemplate>
                                     <DataTemplate x:DataType="models:ImageMatchTarget">
                                         <Border Classes="apple-card" Padding="8" Margin="1">
-                                            <Grid ColumnDefinitions="64,*" ColumnSpacing="10" VerticalAlignment="Center">
+                                            <Grid ColumnDefinitions="64,*,Auto" ColumnSpacing="10" VerticalAlignment="Center">
                                                 <Border Width="64" Height="44" CornerRadius="7"
                                                         Background="{DynamicResource StageBgBrush}"
                                                         BorderBrush="{DynamicResource BorderBrushSubtle}"
@@ -722,6 +753,13 @@
                                                         <Run Text=" px" />
                                                     </TextBlock>
                                                 </StackPanel>
+                                                <Border Grid.Column="2" CornerRadius="5" Padding="6,2"
+                                                        Background="{DynamicResource AccentSoftBgBrush}"
+                                                        IsVisible="{Binding IsInCurrentRuleSet}"
+                                                        VerticalAlignment="Center">
+                                                    <TextBlock Text="已在套装" FontSize="10.5" FontWeight="SemiBold"
+                                                               Foreground="{DynamicResource AccentBrush}" />
+                                                </Border>
                                             </Grid>
                                         </Border>
                                     </DataTemplate>
@@ -755,13 +793,31 @@
                                 <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
                                     <Button Classes="apple-secondary" HorizontalAlignment="Stretch"
                                             Command="{Binding TestSelectedImageMatchCommand}"
-                                            IsEnabled="{Binding !IsRunning}"
+                                            IsEnabled="{Binding CanRunAdbAction}"
                                             Content="测试匹配" />
-                                    <Button Grid.Column="1" Classes="apple-danger-tinted" HorizontalAlignment="Stretch"
-                                            Command="{Binding DeleteSelectedImageTargetCommand}"
+                                    <Button x:Name="DeleteTargetButton"
+                                            Grid.Column="1" Classes="apple-danger-tinted" HorizontalAlignment="Stretch"
                                             IsEnabled="{Binding !IsRunning}"
                                             ToolTip.Tip="删除图片文件并移除全部套装中的引用"
-                                            Content="删除素材" />
+                                            Content="删除素材">
+                                        <Button.Flyout>
+                                            <Flyout Placement="TopEdgeAlignedRight">
+                                                <Border Width="250" Padding="2">
+                                                    <StackPanel Spacing="10">
+                                                        <TextBlock Text="永久删除该图片素材？" FontWeight="SemiBold" FontSize="13" />
+                                                        <TextBlock Text="将删除本地模板图片，并从全部套装中移除引用它的规则，此操作不可撤销。"
+                                                                   Classes="muted" FontSize="11.5" TextWrapping="Wrap" />
+                                                        <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right">
+                                                            <Button Classes="apple-secondary" Padding="10,4" FontSize="12"
+                                                                    Click="OnCancelDeleteTargetClick" Content="取消" />
+                                                            <Button Classes="apple-danger" Padding="10,4" FontSize="12"
+                                                                    Click="OnConfirmDeleteTargetClick" Content="确认删除" />
+                                                        </StackPanel>
+                                                    </StackPanel>
+                                                </Border>
+                                            </Flyout>
+                                        </Button.Flyout>
+                                    </Button>
                                 </Grid>
                             </StackPanel>
                         </Border>

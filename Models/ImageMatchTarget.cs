@@ -1,9 +1,12 @@
 using Avalonia.Media.Imaging;
+using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace FgoAuto.Models;
 
-public sealed class ImageMatchTarget
+public sealed class ImageMatchTarget : ObservableObject
 {
+    private bool _isInCurrentRuleSet;
+
     public string Id { get; }
     public string Name { get; private set; }
     public string ImagePath { get; }
@@ -11,6 +14,7 @@ public sealed class ImageMatchTarget
     public int Height { get; }
     public Bitmap Thumbnail { get; }
     public string Display => $"{Name}  ·  {Width} × {Height}";
+    public bool IsInCurrentRuleSet => _isInCurrentRuleSet;
 
     public ImageMatchTarget(string id, string imagePath, int width, int height, Bitmap thumbnail, string? name = null)
     {
@@ -23,6 +27,8 @@ public sealed class ImageMatchTarget
     }
 
     public void Rename(string name) => Name = name;
+
+    public void SetInCurrentRuleSet(bool value) => SetProperty(ref _isInCurrentRuleSet, value, nameof(IsInCurrentRuleSet));
 
     private static string GetDefaultName(string id)
     {

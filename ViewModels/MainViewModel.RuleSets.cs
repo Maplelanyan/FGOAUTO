@@ -24,11 +24,14 @@ public partial class MainViewModel
                 return;
             SelectedRuleSetName = value.Name;
             IsRenamingRuleSet = false;
+            IsConfirmingDeleteRuleSet = false;
             OnPropertyChanged(nameof(ClickRules));
             OnPropertyChanged(nameof(HasClickRules));
             OnPropertyChanged(nameof(ActiveRuleSetSummary));
             OnPropertyChanged(nameof(AutomationStateText));
+            OnPropertyChanged(nameof(DeleteRuleSetConfirmText));
             SelectedClickRule = value.Rules.FirstOrDefault();
+            SyncTargetInRuleSetFlags();
             if (!_applyingRuleSetLibrary)
                 MarkUnsavedChanges();
             StatusText = $"已切换到套装“{value.Name}”（{value.Rules.Count} 条规则）。";
