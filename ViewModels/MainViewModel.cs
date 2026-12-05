@@ -28,6 +28,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private readonly Dictionary<string, DateTime> _runObservations = [];
     private CancellationTokenSource? _runCancellation;
     private byte[]? _latestScreenshot;
+    private int _disposed;
 
     [ObservableProperty]
     public partial string AdbPath { get; set; } = string.Empty;
@@ -107,8 +108,11 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         _runLog = new RunLogWriter(_localDirectory);
         AdbPath = AdbService.FindAdbPath() ?? string.Empty;
         LoadUiSettings();
+        ImageTargets.CollectionChanged += (_, _) => RefreshFilteredImageTargets();
         LoadImageTargets();
         LoadRuleSetsFromDisk();
+        RefreshFilteredImageTargets();
+        RefreshFilteredClickRules();
         AddLog(AdbPath.Length == 0
             ? "没找到 adb.exe。请安装 Android Platform Tools，然后填写 adb.exe 路径。"
             : $"已找到 ADB：{AdbPath}");
@@ -1129,6 +1133,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
     public void Dispose()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            return;
         _runCancellation?.Cancel();
         FlushPendingSave();
         SaveUiSettings();

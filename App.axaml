@@ -3,14 +3,18 @@
              x:Class="FgoAuto.App"
              xmlns:local="using:FgoAuto"
              RequestedThemeVariant="Light">
-             <!-- "Default" ThemeVariant follows system theme variant. "Dark" or "Light" are other available options. -->
 
     <Application.DataTemplates>
         <local:ViewLocator />
     </Application.DataTemplates>
 
     <Application.Styles>
-        <FluentTheme />
+        <FluentTheme>
+            <FluentTheme.Palettes>
+                <ColorPaletteResources x:Key="Light" Accent="#007AFF" />
+                <ColorPaletteResources x:Key="Dark" Accent="#0A84FF" />
+            </FluentTheme.Palettes>
+        </FluentTheme>
         <StyleInclude Source="avares://FgoAuto/Styles/AppleTheme.axaml" />
     </Application.Styles>
 </Application>

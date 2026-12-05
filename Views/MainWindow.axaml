@@ -13,18 +13,18 @@
         Width="1280" Height="800" MinWidth="760" MinHeight="520"
         WindowStartupLocation="CenterScreen">
 
-    <Panel>
-    <Grid RowDefinitions="56,*">
+    <Panel x:Name="RootPanel">
+    <Grid RowDefinitions="54,*">
         <!-- Unified Apple-style Top Toolbar -->
         <Border Grid.Row="0"
                 Background="{DynamicResource ToolbarBgBrush}"
                 BorderBrush="{DynamicResource DividerBrush}"
                 BorderThickness="0,0,0,1"
                 Padding="16,0">
-            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14" VerticalAlignment="Center">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10" VerticalAlignment="Center">
                 <!-- Left: App Brand + Device Picker -->
-                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                    <Viewbox Width="34" Height="18" VerticalAlignment="Center">
+                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Viewbox Width="32" Height="17" VerticalAlignment="Center">
                         <Canvas Width="297" Height="150">
                             <Path Fill="{DynamicResource TextPrimaryBrush}"
                                   Data="M 74,144 A 69,69 0 0 1 74,6 L 174,6 L 153,36 L 79,36 A 39,39 0 0 0 79,114 L 115,114 L 131,90 L 76,90 L 97,60 L 157,60 L 194,6 C 199,4 203,5 207,10 L 291,144 L 250,144 L 197,58 L 133,144 Z" />
@@ -32,11 +32,11 @@
                                   Data="M 182,101 L 218,101 L 187,144 L 151,144 Z" />
                         </Canvas>
                     </Viewbox>
-                    <TextBlock Text="FGO Auto" Classes="title" VerticalAlignment="Center" Margin="0,0,4,0" />
+                    <TextBlock Text="FGO Auto" Classes="title" VerticalAlignment="Center" Margin="0,0,2,0" />
 
-                    <Border Width="1" Height="18" Background="{DynamicResource DividerBrush}" VerticalAlignment="Center" />
+                    <Border Width="1" Height="16" Background="{DynamicResource DividerBrush}" VerticalAlignment="Center" />
 
-                    <ComboBox MinWidth="170" MaxWidth="250"
+                    <ComboBox MinWidth="125" MaxWidth="220"
                               ItemsSource="{Binding Devices}"
                               SelectedItem="{Binding SelectedDevice}"
                               PlaceholderText="选择 ADB 设备"
@@ -64,7 +64,8 @@
                         Background="{DynamicResource ControlBgBrush}"
                         HorizontalAlignment="Center"
                         VerticalAlignment="Center"
-                        Width="260">
+                        MinWidth="140"
+                        MaxWidth="240">
                     <StackPanel Orientation="Horizontal" Spacing="7" HorizontalAlignment="Center" VerticalAlignment="Center">
                         <Ellipse Width="7" Height="7" VerticalAlignment="Center"
                                  Fill="{DynamicResource SuccessBrush}"
@@ -193,8 +194,13 @@
             </Grid>
         </Border>
 
-        <!-- Main Workspace: Preview Stage + Collapsible Inspector Sidebar -->
-        <Grid Grid.Row="1" ColumnDefinitions="*,Auto">
+        <!-- Main Workspace: Preview Stage + Resizable Splitter + Collapsible Inspector Sidebar -->
+        <Grid x:Name="WorkspaceGrid" Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" MinWidth="360" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="390" MinWidth="320" MaxWidth="540" />
+            </Grid.ColumnDefinitions>
             <!-- Left: Cinema Preview Stage -->
             <Grid Grid.Column="0" RowDefinitions="*,Auto" Margin="14,14,14,12" RowSpacing="10">
                 <Border Grid.Row="0"
@@ -401,9 +407,14 @@
                 </Border>
             </Grid>
 
+            <!-- Resizable Divider -->
+            <GridSplitter Grid.Column="1"
+                          Classes="apple-splitter"
+                          ResizeDirection="Columns"
+                          IsVisible="{Binding IsSidebarVisible}" />
+
             <!-- Right: Collapsible Apple Inspector Sidebar -->
-            <Border Grid.Column="1"
-                    Width="390"
+            <Border Grid.Column="2"
                     IsVisible="{Binding IsSidebarVisible}"
                     Background="{DynamicResource SidebarBgBrush}"
                     BorderBrush="{DynamicResource DividerBrush}"
@@ -430,7 +441,7 @@
 
                     <!-- Tab 0: Rule Sets & Rules Inspector -->
                     <Grid Grid.Row="1" IsVisible="{Binding IsRulesTabActive}"
-                          RowDefinitions="Auto,Auto,*,Auto" RowSpacing="10">
+                          RowDefinitions="Auto,Auto,Auto,*,Auto" RowSpacing="9">
                         <!-- Rule Set Switcher Row -->
                         <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6" IsEnabled="{Binding !IsRunning}">
                             <ComboBox Grid.Column="0"
@@ -509,8 +520,24 @@
                             </Border>
                         </StackPanel>
 
+                        <!-- Rules Quick Search -->
+                        <Grid Grid.Row="2" IsVisible="{Binding HasClickRules}">
+                            <TextBox Classes="apple-search"
+                                     Text="{Binding RuleSearchText}"
+                                     PlaceholderText="搜索规则（名称 / 宝具 / 指令卡 / 助战 / 停用）"
+                                     Padding="10,4,28,4" />
+                            <Button Classes="apple-icon" Width="22" Height="22"
+                                    HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,4,0"
+                                    IsVisible="{Binding HasRuleSearchText}"
+                                    Command="{Binding ClearRuleSearchCommand}"
+                                    ToolTip.Tip="清空搜索">
+                                <PathIcon Width="10" Height="10"
+                                          Data="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" />
+                            </Button>
+                        </Grid>
+
                         <!-- Rules List -->
-                        <Grid Grid.Row="2">
+                        <Grid Grid.Row="3">
                             <Border IsVisible="{Binding !HasClickRules}"
                                     Classes="apple-card" Padding="20" VerticalAlignment="Center">
                                 <StackPanel Spacing="10" HorizontalAlignment="Center">
@@ -528,7 +555,7 @@
 
                             <ListBox Classes="apple-list"
                                      IsVisible="{Binding HasClickRules}"
-                                     ItemsSource="{Binding ClickRules}"
+                                     ItemsSource="{Binding FilteredClickRules}"
                                      SelectedItem="{Binding SelectedClickRule}">
                                 <ListBox.ItemTemplate>
                                     <DataTemplate x:DataType="models:ImageClickRule">
@@ -624,7 +651,7 @@
                         </Grid>
 
                         <!-- Selected Rule Inspector Card -->
-                        <Border Grid.Row="3" Classes="apple-card" Padding="12"
+                        <Border Grid.Row="4" Classes="apple-card" Padding="12"
                                 IsVisible="{Binding HasSelectedClickRule}">
                             <StackPanel Spacing="9">
                                 <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="6" VerticalAlignment="Center">
@@ -707,7 +734,7 @@
 
                     <!-- Tab 1: Shared Image Target Library -->
                     <Grid Grid.Row="1" IsVisible="{Binding IsTargetsTabActive}"
-                          RowDefinitions="Auto,*,Auto" RowSpacing="10">
+                          RowDefinitions="Auto,Auto,*,Auto" RowSpacing="9">
                         <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="8" VerticalAlignment="Center">
                             <StackPanel Spacing="2">
                                 <TextBlock Text="共享图片目标库" FontWeight="SemiBold" FontSize="13.5" />
@@ -719,7 +746,22 @@
                                     Content="+ 框选新目标" />
                         </Grid>
 
-                        <Grid Grid.Row="1">
+                        <Grid Grid.Row="1" IsVisible="{Binding HasImageTargets}">
+                            <TextBox Classes="apple-search"
+                                     Text="{Binding TargetSearchText}"
+                                     PlaceholderText="搜索素材（名称 / 套装）"
+                                     Padding="10,4,28,4" />
+                            <Button Classes="apple-icon" Width="22" Height="22"
+                                    HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,4,0"
+                                    IsVisible="{Binding HasTargetSearchText}"
+                                    Command="{Binding ClearTargetSearchCommand}"
+                                    ToolTip.Tip="清空搜索">
+                                <PathIcon Width="10" Height="10"
+                                          Data="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" />
+                            </Button>
+                        </Grid>
+
+                        <Grid Grid.Row="2">
                             <Border IsVisible="{Binding !HasImageTargets}"
                                     Classes="apple-card" Padding="20" VerticalAlignment="Center">
                                 <StackPanel Spacing="8" HorizontalAlignment="Center">
@@ -731,7 +773,7 @@
 
                             <ListBox Classes="apple-list"
                                      IsVisible="{Binding HasImageTargets}"
-                                     ItemsSource="{Binding ImageTargets}"
+                                     ItemsSource="{Binding FilteredImageTargets}"
                                      SelectedItem="{Binding SelectedImageTarget}">
                                 <ListBox.ItemTemplate>
                                     <DataTemplate x:DataType="models:ImageMatchTarget">
@@ -768,7 +810,7 @@
                         </Grid>
 
                         <!-- Target Actions Card -->
-                        <Border Grid.Row="2" Classes="apple-card" Padding="12"
+                        <Border Grid.Row="3" Classes="apple-card" Padding="12"
                                 IsVisible="{Binding HasSelectedImageTarget}">
                             <StackPanel Spacing="9">
                                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6" IsEnabled="{Binding !IsRunning}">

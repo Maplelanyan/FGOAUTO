@@ -21,6 +21,10 @@ public sealed class AdbService : IDisposable
     private readonly CancellationTokenSource _lifetime = new();
     private AdbFastCaptureSession? _captureSession;
     private (string Path, string Serial)? _failedDevice;
+    private string? _lastAdbPath;
+    private bool _startedAdbServer;
+    private bool _ownsBundledAdb;
+    private int _adbServerChecked;
     private int _disposed;
 
     public string CaptureMode { get; private set; } = "标准截图";
@@ -80,7 +84,9 @@ public sealed class AdbService : IDisposable
 
     public async Task<IReadOnlyList<string>> AutoConnectLocalDevicesAsync(string adbPath, CancellationToken cancellationToken = default)
     {
-        var existingDevices = await ListDevicesAsync(adbPath, cancellationToken).ConfigureAwait(false);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetime.Token);
+        var token = linked.Token;
+        var existingDevices = await ListDevicesAsync(adbPath, token).ConfigureAwait(false);
         var readySerials = existingDevices
             .Where(device => device.IsReady)
             .Select(device => device.Serial)
@@ -95,11 +101,11 @@ public sealed class AdbService : IDisposable
         var adbEndpoints = new ConcurrentBag<LocalAdbEndpoint>();
         await Parallel.ForEachAsync(candidates, new ParallelOptions
         {
-            CancellationToken = cancellationToken,
+            CancellationToken = token,
             MaxDegreeOfParallelism = 16
-        }, async (endpoint, token) =>
+        }, async (endpoint, ct) =>
         {
-            if (await IsAdbEndpointAsync(endpoint, token).ConfigureAwait(false))
+            if (await IsAdbEndpointAsync(endpoint, ct).ConfigureAwait(false))
                 adbEndpoints.Add(endpoint);
         }).ConfigureAwait(false);
 
@@ -108,10 +114,10 @@ public sealed class AdbService : IDisposable
 
         foreach (var endpoint in adbEndpoints.OrderBy(endpoint => endpoint.Serial, StringComparer.OrdinalIgnoreCase))
         {
-            cancellationToken.ThrowIfCancellationRequested();
+            token.ThrowIfCancellationRequested();
             try
             {
-                await RunAsync(adbPath, ["connect", endpoint.Target], cancellationToken).ConfigureAwait(false);
+                await RunAsync(adbPath, ["connect", endpoint.Target], token).ConfigureAwait(false);
             }
             catch (Exception exception) when (exception is IOException or InvalidOperationException or TimeoutException)
             {
@@ -119,7 +125,7 @@ public sealed class AdbService : IDisposable
             }
         }
 
-        var connectedDevices = await ListDevicesAsync(adbPath, cancellationToken).ConfigureAwait(false);
+        var connectedDevices = await ListDevicesAsync(adbPath, token).ConfigureAwait(false);
         var oldSerials = existingDevices.Select(device => device.Serial).ToHashSet(StringComparer.OrdinalIgnoreCase);
         return connectedDevices
             .Where(device => !oldSerials.Contains(device.Serial))
@@ -327,10 +333,14 @@ public sealed class AdbService : IDisposable
             durationMs.ToString(CultureInfo.InvariantCulture)], cancellationToken).ConfigureAwait(false);
     }
 
-    private static async Task<byte[]> RunAsync(string adbPath, string[] arguments, CancellationToken cancellationToken)
+    private async Task<byte[]> RunAsync(string adbPath, string[] arguments, CancellationToken cancellationToken)
     {
+        if (Volatile.Read(ref _disposed) != 0 || _lifetime.IsCancellationRequested)
+            throw new OperationCanceledException(_lifetime.Token);
         if (string.IsNullOrWhiteSpace(adbPath) || !File.Exists(adbPath))
             throw new FileNotFoundException("找不到 adb.exe。请在顶部填写 adb.exe 的完整路径。", adbPath);
+
+        TrackAdbServerOwnership(adbPath);
 
         var startInfo = new ProcessStartInfo(adbPath)
         {
@@ -344,14 +354,14 @@ public sealed class AdbService : IDisposable
 
         using var process = StartProcess(startInfo);
         using var output = new MemoryStream();
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetime.Token);
+        linked.CancelAfter(TimeSpan.FromSeconds(15));
 
-        var readOutput = process.StandardOutput.BaseStream.CopyToAsync(output, timeout.Token);
-        var readError = process.StandardError.ReadToEndAsync(timeout.Token);
+        var readOutput = process.StandardOutput.BaseStream.CopyToAsync(output, linked.Token);
+        var readError = process.StandardError.ReadToEndAsync(linked.Token);
         try
         {
-            await Task.WhenAll(readOutput, readError, process.WaitForExitAsync(timeout.Token)).ConfigureAwait(false);
+            await Task.WhenAll(readOutput, readError, process.WaitForExitAsync(linked.Token)).ConfigureAwait(false);
             if (process.ExitCode != 0)
             {
                 var message = (await readError.ConfigureAwait(false)).Trim();
@@ -361,7 +371,7 @@ public sealed class AdbService : IDisposable
             }
             return output.ToArray();
         }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && !_lifetime.IsCancellationRequested)
         {
             throw new TimeoutException("ADB 命令超时。");
         }
@@ -401,6 +411,61 @@ public sealed class AdbService : IDisposable
         _captureSession = null;
     }
 
+    private void TrackAdbServerOwnership(string adbPath)
+    {
+        var fullPath = Path.GetFullPath(adbPath);
+        _lastAdbPath = fullPath;
+        var projectDirectory = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", ".."));
+        if (fullPath.StartsWith(Path.GetFullPath(AppContext.BaseDirectory), StringComparison.OrdinalIgnoreCase)
+            || fullPath.StartsWith(Path.GetFullPath(Environment.CurrentDirectory), StringComparison.OrdinalIgnoreCase)
+            || fullPath.StartsWith(projectDirectory, StringComparison.OrdinalIgnoreCase))
+            _ownsBundledAdb = true;
+
+        if (Interlocked.Exchange(ref _adbServerChecked, 1) != 0)
+            return;
+
+        if (!IsAdbServerListening())
+            _startedAdbServer = true;
+    }
+
+    private static bool IsAdbServerListening()
+    {
+        try
+        {
+            using var client = new TcpClient(AddressFamily.InterNetwork);
+            var task = client.ConnectAsync(IPAddress.Loopback, 5037);
+            return task.Wait(60) && client.Connected;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private void ShutdownOwnedAdbServer()
+    {
+        if ((!_startedAdbServer && !_ownsBundledAdb) || string.IsNullOrWhiteSpace(_lastAdbPath) || !File.Exists(_lastAdbPath))
+            return;
+
+        try
+        {
+            var startInfo = new ProcessStartInfo(_lastAdbPath)
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+            startInfo.ArgumentList.Add("kill-server");
+            using var process = Process.Start(startInfo);
+            if (process is not null && !process.WaitForExit(2000))
+                StopProcess(process);
+        }
+        catch (Exception exception) when (exception is IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+        }
+    }
+
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0)
@@ -416,5 +481,6 @@ public sealed class AdbService : IDisposable
         {
             _captureGate.Release();
         }
+        ShutdownOwnedAdbServer();
     }
 }

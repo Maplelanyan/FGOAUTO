@@ -377,7 +377,7 @@
     <Style Selector="ListBox.apple-list">
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderThickness" Value="0" />
-        <Setter Property="Padding" Value="0" />
+        <Setter Property="Padding" Value="2,2,8,2" />
     </Style>
 
     <Style Selector="ListBox.apple-list ListBoxItem">
@@ -410,6 +410,32 @@
         <Setter Property="Padding" Value="8,5" />
         <Setter Property="Margin" Value="0,0,0,2" />
         <Setter Property="CornerRadius" Value="6" />
+    </Style>
+
+    <!-- Minimal Apple SearchBox -->
+    <Style Selector="TextBox.apple-search">
+        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="Background" Value="{DynamicResource ControlBgBrush}" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Padding" Value="8,4" />
+        <Setter Property="MinHeight" Value="30" />
+        <Setter Property="FontSize" Value="12" />
+    </Style>
+    <Style Selector="TextBox.apple-search:focus /template/ Border#PART_BorderElement">
+        <Setter Property="Background" Value="{DynamicResource InputBgBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+    </Style>
+
+    <!-- Subtle Resizable Splitter -->
+    <Style Selector="GridSplitter.apple-splitter">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Width" Value="5" />
+        <Setter Property="Cursor" Value="SizeWestEast" />
+    </Style>
+    <Style Selector="GridSplitter.apple-splitter:pointerover">
+        <Setter Property="Background" Value="{DynamicResource AccentSoftBorderBrush}" />
     </Style>
 
     <!-- PathIcon defaults -->

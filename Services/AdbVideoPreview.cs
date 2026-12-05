@@ -14,6 +14,8 @@ public sealed class AdbVideoPreview : IDisposable, IAsyncDisposable
 {
     private const string ServerVersion = "5.0.1";
     private const string RemotePath = "/data/local/tmp/fgoauto-video-v5.0.1.jar";
+    private static readonly HashSet<AdbVideoPreview> ActiveSessions = [];
+    private static volatile bool _shuttingDown;
     private readonly string _adbPath;
     private readonly string _serial;
     private readonly CancellationTokenSource _stop;
@@ -68,9 +70,23 @@ public sealed class AdbVideoPreview : IDisposable, IAsyncDisposable
     [DllImport("msvcrt.dll", EntryPoint = "_putenv", CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
     private static extern int PutLegacyEnvironment(string assignment);
 
+    public static void BeginApplicationShutdown()
+    {
+        _shuttingDown = true;
+        AdbVideoPreview[] sessions;
+        lock (ActiveSessions)
+            sessions = [.. ActiveSessions];
+        foreach (var session in sessions)
+            session.Dispose();
+    }
+
     public static async Task<AdbVideoPreview> StartAsync(string adbPath, string serial, CancellationToken token = default)
     {
+        if (_shuttingDown)
+            throw new OperationCanceledException(token);
         var session = new AdbVideoPreview(adbPath, serial, token);
+        lock (ActiveSessions)
+            ActiveSessions.Add(session);
         try
         {
             ConfigureDecoder();
@@ -220,6 +236,8 @@ public sealed class AdbVideoPreview : IDisposable, IAsyncDisposable
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        lock (ActiveSessions)
+            ActiveSessions.Remove(this);
         _stop.Cancel();
         _ready.TrySetCanceled();
         _decoderListener.Stop();
@@ -228,7 +246,8 @@ public sealed class AdbVideoPreview : IDisposable, IAsyncDisposable
         _server?.Dispose();
         Interlocked.Exchange(ref _pending, null)?.Dispose();
         var port = Interlocked.Exchange(ref _forwardPort, 0);
-        if (port != 0)
+        // Skip spawning a new adb client during app shutdown so we never respawn adb server after kill-server.
+        if (port != 0 && !_shuttingDown)
         {
             try
             {

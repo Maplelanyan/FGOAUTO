@@ -1,3 +1,5 @@
+using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using System.Diagnostics;
 using System.Globalization;
 using Avalonia;
@@ -15,8 +17,13 @@ public partial class MainViewModel
 {
     private bool _syncingRuleEditor;
     private bool _loadingUiSettings;
+    private bool _refreshingFilteredLists;
     private CancellationTokenSource? _autoSaveCts;
+    private ObservableCollection<ImageClickRule>? _observedRuleCollection;
     private (int Left, int Top, int Width, int Height)? _pendingSelection;
+
+    public ObservableCollection<ImageClickRule> FilteredClickRules { get; } = [];
+    public ObservableCollection<ImageMatchTarget> FilteredImageTargets { get; } = [];
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsRulesTabActive), nameof(IsTargetsTabActive), nameof(IsLogsTabActive))]
@@ -82,7 +89,19 @@ public partial class MainViewModel
     [NotifyPropertyChangedFor(nameof(HasRuleValidationError))]
     public partial string RuleValidationError { get; set; } = string.Empty;
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasRuleSearchText))]
+    public partial string RuleSearchText { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasTargetSearchText))]
+    public partial string TargetSearchText { get; set; } = string.Empty;
+
     public event Action? RenameRuleSetFocusRequested;
+    public event Action<bool>? SidebarVisibilityChanged;
+
+    public bool HasRuleSearchText => !string.IsNullOrWhiteSpace(RuleSearchText);
+    public bool HasTargetSearchText => !string.IsNullOrWhiteSpace(TargetSearchText);
 
     public bool IsRulesTabActive => ActiveSidebarTab == 0;
     public bool IsTargetsTabActive => ActiveSidebarTab == 1;
@@ -130,9 +149,97 @@ public partial class MainViewModel
     }
 
     partial void OnActiveSidebarTabChanged(int value) => SaveUiSettings();
-    partial void OnIsSidebarVisibleChanged(bool value) => SaveUiSettings();
+    partial void OnIsSidebarVisibleChanged(bool value)
+    {
+        SaveUiSettings();
+        SidebarVisibilityChanged?.Invoke(value);
+    }
     partial void OnIsDarkThemeChanged(bool value) => SaveUiSettings();
     partial void OnShowSplashAnimationChanged(bool value) => SaveUiSettings();
+    partial void OnRuleSearchTextChanged(string value) => RefreshFilteredClickRules();
+    partial void OnTargetSearchTextChanged(string value) => RefreshFilteredImageTargets();
+
+    [RelayCommand]
+    private void ClearRuleSearch() => RuleSearchText = string.Empty;
+
+    [RelayCommand]
+    private void ClearTargetSearch() => TargetSearchText = string.Empty;
+
+    private void AttachRuleCollection(ObservableCollection<ImageClickRule>? collection)
+    {
+        if (ReferenceEquals(_observedRuleCollection, collection))
+            return;
+        if (_observedRuleCollection is not null)
+            _observedRuleCollection.CollectionChanged -= OnObservedRuleCollectionChanged;
+        _observedRuleCollection = collection;
+        if (_observedRuleCollection is not null)
+            _observedRuleCollection.CollectionChanged += OnObservedRuleCollectionChanged;
+        RefreshFilteredClickRules();
+    }
+
+    private void OnObservedRuleCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        RefreshFilteredClickRules();
+    }
+
+    private void RefreshFilteredClickRules()
+    {
+        if (_refreshingFilteredLists)
+            return;
+        _refreshingFilteredLists = true;
+        try
+        {
+            var previousSelected = SelectedClickRule;
+            var query = RuleSearchText.Trim();
+            FilteredClickRules.Clear();
+            foreach (var rule in ClickRules)
+            {
+                if (query.Length == 0
+                    || rule.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
+                    || rule.ModeBadgeText.Contains(query, StringComparison.OrdinalIgnoreCase)
+                    || (query.Contains("停用", StringComparison.OrdinalIgnoreCase) && !rule.IsEnabled)
+                    || (query.Contains("启用", StringComparison.OrdinalIgnoreCase) && rule.IsEnabled))
+                {
+                    FilteredClickRules.Add(rule);
+                }
+            }
+            if (previousSelected is not null && FilteredClickRules.Contains(previousSelected))
+                SelectedClickRule = previousSelected;
+        }
+        finally
+        {
+            _refreshingFilteredLists = false;
+        }
+    }
+
+    private void RefreshFilteredImageTargets()
+    {
+        if (_refreshingFilteredLists)
+            return;
+        _refreshingFilteredLists = true;
+        try
+        {
+            var previousSelected = SelectedImageTarget;
+            var query = TargetSearchText.Trim();
+            FilteredImageTargets.Clear();
+            foreach (var target in ImageTargets)
+            {
+                if (query.Length == 0
+                    || target.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
+                    || target.Id.Contains(query, StringComparison.OrdinalIgnoreCase)
+                    || (query.Contains("套装", StringComparison.OrdinalIgnoreCase) && target.IsInCurrentRuleSet))
+                {
+                    FilteredImageTargets.Add(target);
+                }
+            }
+            if (previousSelected is not null && FilteredImageTargets.Contains(previousSelected))
+                SelectedImageTarget = previousSelected;
+        }
+        finally
+        {
+            _refreshingFilteredLists = false;
+        }
+    }
 
     [RelayCommand]
     private void ReplaySplash() => ReplaySplashRequested?.Invoke();

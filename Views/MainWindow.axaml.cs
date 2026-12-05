@@ -11,6 +11,7 @@ namespace FgoAuto.Views;
 public partial class MainWindow : Window
 {
     private MainViewModel? _boundViewModel;
+    private double _savedSidebarWidth = 390;
 
     public MainWindow()
     {
@@ -26,12 +27,15 @@ public partial class MainWindow : Window
         {
             _boundViewModel.ReplaySplashRequested -= OnReplaySplashRequested;
             _boundViewModel.RenameRuleSetFocusRequested -= OnRenameRuleSetFocusRequested;
+            _boundViewModel.SidebarVisibilityChanged -= OnSidebarVisibilityChanged;
         }
         _boundViewModel = DataContext as MainViewModel;
         if (_boundViewModel is not null)
         {
             _boundViewModel.ReplaySplashRequested += OnReplaySplashRequested;
             _boundViewModel.RenameRuleSetFocusRequested += OnRenameRuleSetFocusRequested;
+            _boundViewModel.SidebarVisibilityChanged += OnSidebarVisibilityChanged;
+            ApplySidebarColumnVisibility(_boundViewModel.IsSidebarVisible);
         }
     }
 
@@ -47,6 +51,30 @@ public partial class MainWindow : Window
         {
             _boundViewModel.ReplaySplashRequested -= OnReplaySplashRequested;
             _boundViewModel.RenameRuleSetFocusRequested -= OnRenameRuleSetFocusRequested;
+            _boundViewModel.SidebarVisibilityChanged -= OnSidebarVisibilityChanged;
+            _boundViewModel.Dispose();
+        }
+    }
+
+    private void OnSidebarVisibilityChanged(bool visible) => ApplySidebarColumnVisibility(visible);
+
+    private void ApplySidebarColumnVisibility(bool visible)
+    {
+        if (WorkspaceGrid.ColumnDefinitions.Count < 3)
+            return;
+        var col = WorkspaceGrid.ColumnDefinitions[2];
+        if (visible)
+        {
+            col.MinWidth = 320;
+            col.MaxWidth = 540;
+            col.Width = new GridLength(Math.Clamp(_savedSidebarWidth, 320, 540));
+        }
+        else
+        {
+            if (col.ActualWidth >= 320)
+                _savedSidebarWidth = col.ActualWidth;
+            col.MinWidth = 0;
+            col.Width = new GridLength(0);
         }
     }
 

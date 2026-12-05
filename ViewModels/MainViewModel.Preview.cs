@@ -212,6 +212,7 @@ public partial class MainViewModel
         _previewCancellation?.Dispose();
         _previewTimer?.Stop();
         if (_videoPreview is { } stream) stream.FrameAvailable -= OnVideoFrameAvailable;
+        AdbVideoPreview.BeginApplicationShutdown();
         _videoPreview?.Dispose();
         _videoPreview = null;
         ClearVideoBitmap();

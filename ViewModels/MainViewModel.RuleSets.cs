@@ -25,6 +25,7 @@ public partial class MainViewModel
             SelectedRuleSetName = value.Name;
             IsRenamingRuleSet = false;
             IsConfirmingDeleteRuleSet = false;
+            AttachRuleCollection(value.Rules);
             OnPropertyChanged(nameof(ClickRules));
             OnPropertyChanged(nameof(HasClickRules));
             OnPropertyChanged(nameof(ActiveRuleSetSummary));
