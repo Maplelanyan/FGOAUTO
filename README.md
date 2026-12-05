@@ -16,16 +16,11 @@
   <a href="https://github.com/Maplelanyan/FGOAUTO/releases">
     <img alt="GitHub Release" src="https://img.shields.io/github/v/release/Maplelanyan/FGOAUTO?include_prereleases&style=flat-square&color=007AFF" />
   </a>
-  <a href="https://github.com/Maplelanyan/FGOAUTO/releases">
-    <img alt="GitHub Downloads" src="https://img.shields.io/github/downloads/Maplelanyan/FGOAUTO/total?style=flat-square&color=34C759" />
-  </a>
-  <a href="https://github.com/Maplelanyan/FGOAUTO/stargazers">
-    <img alt="GitHub Stars" src="https://img.shields.io/github/stars/Maplelanyan/FGOAUTO?style=flat-square&color=FF9500" />
-  </a>
   <img alt="Platform" src="https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-0078D6?style=flat-square" />
   <img alt=".NET 10" src="https://img.shields.io/badge/.NET-10.0-512BD4?style=flat-square" />
+  <img alt="Avalonia 12" src="https://img.shields.io/badge/Avalonia-12-8B44AC?style=flat-square" />
   <a href="LICENSE">
-    <img alt="MIT License" src="https://img.shields.io/github/license/Maplelanyan/FGOAUTO?style=flat-square&color=AF52DE" />
+    <img alt="MIT License" src="https://img.shields.io/github/license/Maplelanyan/FGOAUTO?style=flat-square&color=34C759" />
   </a>
 </p>
 
